@@ -24,11 +24,11 @@ export function skinX(y, z, yaw, side) {
   return q < 0 ? NaN : (-B * z + side * Math.sqrt(q)) / A + k * s;
 }
 // 種の表面までの横の距離（side 側）
-export function seedX(y, yaw, side, thick) {
+export function seedX(y, yaw, side, thick, tw = 0) {
   const t = Math.abs(y / K.seedH);
   if (t >= 1) return -1;
   const r = Math.sqrt(1 - t ** 2.4);
-  return r * Math.hypot(thick * Math.cos(yaw), K.seedW * Math.sin(yaw)) + side * shift(y) * Math.sin(yaw);
+  return r * Math.hypot(thick * Math.cos(yaw + tw), K.seedW * Math.sin(yaw + tw)) + side * shift(y) * Math.sin(yaw);
 }
 export function volume(c, yaw, side) {
   let v = 0; const n = 44;
@@ -38,7 +38,12 @@ export function volume(c, yaw, side) {
   }
   return v * 2 * H * 2.4 / n / n;
 }
-export const ideal = thick => 2 * volume(y => Math.max(seedX(y, 0, 1, thick), thick * .7), 0, 1);
+// いちばん上手に切った時の量。種がねじれている時は、よい向きを探す
+export function ideal(thick, tw = 0) {
+  let m = 0; const n = tw ? 5 : 1;
+  for (let i = 0; i < n; i++) { const a = -tw * i / 4; m = Math.max(m, [1, -1].reduce((v, s) => v + volume(y => Math.max(seedX(y, a, s, thick, tw), thick * .7), a, s), 0)); }
+  return m;
+}
 
 function grid(rows, cols, f) {
   const v = [], ix = [];
@@ -56,9 +61,9 @@ export const fruitMesh = () => grid(56, 92, (p, q) => {
   return [x, y, z + k, n[0] / l, n[1] / l, n[2] / l];
 });
 // 以下は共通の頂点形式：位置3 向き3 補助2 種別1
-export const seedMesh = () => grid(20, 32, (p, q) => {
+export const seedMesh = (kind = 3) => grid(20, 32, (p, q) => {
   const t = Math.cos(p * Math.PI), a = q * 2 * Math.PI, r = Math.sqrt(1 - Math.abs(t) ** 2.4), y = t * K.seedH;
-  return [Math.cos(a) * r, y, Math.sin(a) * r * K.seedW + shift(y), Math.cos(a) * r, t * .3, Math.sin(a) * r * .4, 0, 0, 3];
+  return [Math.cos(a) * r, y, Math.sin(a) * r * K.seedW + shift(y), Math.cos(a) * r, t * .3, Math.sin(a) * r * .4, 0, 0, kind];
 });
 export const lathe = prof => grid(prof.length - 1, 80, (p, q) => {
   const i = Math.round(p * (prof.length - 1)), a = q * 2 * Math.PI, P = prof[Math.max(0, i - 1)], Q = prof[Math.min(prof.length - 1, i + 1)];

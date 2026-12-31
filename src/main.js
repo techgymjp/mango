@@ -1,9 +1,11 @@
 import { C } from './config.js';
 import { N, Y0, yAt, sample, clamp, mix, smooth, seedX, skinX, volume, ideal, setKind, fruitMesh, seedMesh, lathe, knifeMesh, boardMesh } from './shape.js';
 import { Cheek, makeLine, side, onLine } from './bloom.js';
-import { setup, sunView, mul, move, rotY, rotZ, LAY } from './gl.js';
+import { setup, sunView, mul, move, rotY, rotZ, scale, LAY } from './gl.js';
 import { tree } from './tree.js';
 import { album } from './album.js';
+import { Core } from './seed.js';
+import { daily, today } from './daily.js';
 import * as au from './audio.js';
 import { names, text, pick, RTL, LANGS } from './i18n.js';
 
@@ -18,7 +20,7 @@ let lang, t;
 const page = document.body.dataset.page;
 const pathOf = l => (page === 'ja' ? './' : '../') + (l === 'ja' ? '' : l.toLowerCase() + '/');
 function setLang(l) {
-  lang = l; t = text(l); root.lang = l; root.dir = RTL.includes(l) ? 'rtl' : 'ltr'; document.title = l === 'ja' ? 'マンゴー：花咲きカットの果物切りゲーム' : t.name;
+  lang = l; t = text(l); root.lang = l; root.dir = RTL.includes(l) ? 'rtl' : 'ltr'; if (l !== page) document.title = l === 'ja' ? 'マンゴー：花咲きカットの果物切りゲーム' : t.name;
   document.querySelectorAll('[data-t]').forEach(e => e.textContent = t[e.dataset.t]);
   document.querySelectorAll('[data-l]').forEach(e => e.setAttribute('aria-label', t[e.dataset.l]));
   $('start').textContent = ready ? t.start : t.load; $('lang').value = l;
@@ -30,11 +32,11 @@ const G = setup(cv, PHONE); let ready = false;
 if (!G) { document.body.insertAdjacentHTML('beforeend', '<p style="position:fixed;inset:45% 20px auto;text-align:center">WebGL</p>'); throw new Error('WebGL が使えません'); }
 const { gl, P } = G, LIT = [3, 3, 3];
 // 今あつかう品種。形と色の部品は、初めて使う時に作る
-const KINDS = Object.keys(C.kinds), parts = {}; let kindOf = '', V, mFruit, mSeed;
+const KINDS = Object.keys(C.kinds), parts = {}; let kindOf = '', V, mFruit, mSeed, mStone;
 function kind(k) {
   setKind(k); if (k === kindOf) return; kindOf = k; V = C.kinds[k];
-  const p = parts[k] ||= { f: G.mesh(fruitMesh(), [3, 3]), s: G.mesh(seedMesh(), LIT), c: new Float32Array([...V.skin, ...V.flesh].flat().map(x => x ** 2.2)), max: C.cut.max * V.thin / .8 };
-  mFruit = p.f; mSeed = p.s; V.col = p.c; V.max = p.max;
+  const p = parts[k] ||= { f: G.mesh(fruitMesh(), [3, 3]), s: G.mesh(seedMesh(), LIT), o: G.mesh(seedMesh(12), LIT), c: new Float32Array([...V.skin, ...V.flesh].flat().map(x => x ** 2.2)), max: C.cut.max * V.thin / .8 };
+  mFruit = p.f; mSeed = p.s; mStone = p.o; V.col = p.c; V.max = p.max;
 }
 kind('apple');
 const mKnife = G.mesh(knifeMesh(), LIT);
@@ -42,7 +44,7 @@ const mPlate = G.mesh(lathe([[0, 0], [1.05, 0], [1.2, .02], [1.5, .1], [1.72, .1
 const mBowl = G.mesh(lathe([[0, .04], [.5, .05], [.85, .2], [1.12, .5], [1.24, .82], [1.29, .83], [1.28, .78], [1.15, .42], [.8, .06], [.55, -.02], [0, -.02]]), LIT);
 tree.init(G); tree.load(store.get, store.set); album.load(store.get, store.set);
 const mBoard = G.mesh(boardMesh(1.82, 2.02, -1.256, .17), LIT), LP = sunView(-.7);
-const mCheek = G.mesh(null, [3, 3, 3, 2], true), mLine = G.mesh(null, LIT, true), mRoom = G.mesh({ v: new Float32Array([-1, -1, 3, -1, -1, 3]), ix: new Uint16Array([0, 1, 2]) }, [2]);
+const mCheek = G.mesh(null, [3, 3, 3, 2], true), mCheek2 = G.mesh(null, [3, 3, 3, 2], true), mFlesh = G.mesh(null, [3, 3, 3, 2], true), mLine = G.mesh(null, LIT, true), mRoom = G.mesh({ v: new Float32Array([-1, -1, 3, -1, -1, 3]), ix: new Uint16Array([0, 1, 2]) }, [2]);
 cv.addEventListener('webglcontextlost', e => e.preventDefault()); cv.addEventListener('webglcontextrestored', () => location.reload());
 
 const TB = -1.256;                                  // まな板の高さ
@@ -52,14 +54,17 @@ function size() { vw = innerWidth; vh = innerHeight; cv.width = vw * ratio | 0; 
 // ---- カメラ
 const VIEW = {
   view: { p: .72, y: TB + .5, w: 1.5, h: 2.2, up: -.05 },
+  gnaw: { p: 1.05, y: TB + .3, w: 1.36, h: 2.1, up: 0 },
   tree: { p: .02, y: -.62, w: 1.42, h: 2.62, up: 0 },
-  title: { p: .62, y: TB + .55, w: 1.95, h: 2.9, up: -.16 },
+  title: { p: .62, y: TB + .55, w: 1.95, h: 2.9, up: -.24 },
   cut: { p: .2, y: 0, w: 1.62, h: 2.35, up: .1 },
   score: { p: 1.42, y: TB, w: 1.32, h: 2.05, up: 0 },
   push: { p: .78, y: TB + .5, w: 1.75, h: 2.5, up: 0 },
   result: { p: .72, y: TB + .55, w: 1.62, h: 2.45, up: -.3 }
 };
-const fit = v => ({ ...v, w: v.w * V.zoom, h: v.h * V.zoom });
+// 屋台では、上に注文の札が並ぶので、少し下げて写す
+let shop = null;
+const fit = v => ({ ...v, w: v.w * V.zoom, h: v.h * V.zoom * (shop ? 1.12 : 1), up: shop ? v === VIEW.cut ? .3 : .2 : v.up });
 const TAN = Math.tan(.29); let view = VIEW.title, cam = { ...view }, eye = [0, 0, 5], rt, up, fw, VP, asp = 1;
 function camera(dt) {
   const k = 1 - Math.exp(-dt * 5.5); let m = 0;
@@ -83,21 +88,26 @@ const faceY = () => TB + cheek.H0 + .02;
 const none = () => new Float32Array(N).fill(9), noneL = () => new Float32Array(N).fill(-9);
 
 let from = -1;                                     // 切っている実が、木の何番目か。市場の実は -1
-function newFruit(i = -1, k = 'apple') {
+let day = null, fil = null, core2 = null, gnawed = false;
+function newFruit(i = -1, k = 'apple', d = null) {
+  day = d; fil = null; core2 = null; gnawed = false;
   kind(k); from = i; au.level('bugs', 0); au.duck(1);
   const s = i >= 0, q = n => V[n] * (s ? C.soft[n] : 1);
-  fruit = { soft: s, k, cut: q('cut'), follow: q('follow'), stiff: q('stiff'), tooFast: V.tooFast * (s ? C.soft.tooFast : C.bloom.tooFast), th: count < C.seed.visibleFruits ? .15 : rand(...V.thick), seen: count < C.seed.visibleFruits, g: rand(...V.gram) };
-  fruit.ideal = ideal(fruit.th); fruit.vol = 0;
-  yaw = rand(.95, 1.9) * (Math.random() < .5 ? -1 : 1); cR = none(); cL = noneL(); cutNo = 0; cut = null; falls = []; cheek = null; lines = []; stroke = null; torn = false; push = null; popped = 0; spin = 0; spinV = 0; dish = 0; core = 0; cy = 0; turned = false; res = null; knife.a = 0; seedA = fruit.seen ? 1 : 0;
+  fruit = { soft: s, k, cut: q('cut'), follow: q('follow'), stiff: q('stiff'), tooFast: V.tooFast * (s ? C.soft.tooFast : C.bloom.tooFast), th: count < C.seed.visibleFruits ? .15 : rand(...V.thick), seen: count < C.seed.visibleFruits, g: rand(...V.gram), tw: 0 };
+  if (d) Object.assign(fruit, { th: d.th, tw: d.tw, g: d.g, seen: false }); if (shop) { fruit.cut *= C.stall.cut; fruit.follow *= C.stall.follow; }
+  fruit.ideal = ideal(fruit.th, fruit.tw); fruit.vol = 0;
+  yaw = d ? d.yaw : shop ? rand(-.1, .1) : rand(.95, 1.9) * (Math.random() < .5 ? -1 : 1); cR = none(); cL = noneL(); cutNo = 0; cut = null; falls = []; cheek = null; lines = []; stroke = null; torn = false; push = null; popped = 0; spin = 0; spinV = 0; dish = 0; core = 0; cy = 0; turned = !!shop; res = null; knife.a = 0; seedA = fruit.seen ? 1 : 0;
   st = 'turn'; view = fit(VIEW.cut); ui();
 }
-const stage = () => ({ turn: cutNo || turned ? 1 : 0, fall: 1, lay: 2, score: 2, push: 3, bloom: 3, result: 4 })[st];
+const stage = () => ({ turn: cutNo || turned ? 1 : 0, fall: 1, lay: 2, score: 2, push: 3, bloom: 3, result: 4, gnaw: 4 })[st];
 function hint(s) { if (lang === 'ja') s = s.replace(/。(?=.)/g, '。\n'); if ($('hint').textContent !== s) $('hint').textContent = s; $('hint').hidden = !s; }
 let ghostAt = 0;
 function ui() {
-  dirty = 3; $('title').hidden = st !== 'title'; $('dots').style.visibility = st === 'tree' || st === 'view' ? 'hidden' : ''; $('toTree').classList.toggle('has', tree.waiting() > 0); $('hud').hidden = st === 'title'; $('result').hidden = st !== 'result'; ghostAt = time + (count < 2 ? .5 : 6);
+  dirty = 3; $('title').hidden = st !== 'title'; $('dots').hidden = !!shop; $('clock').hidden = $('orders').hidden = !shop || st === 'result'; $('dots').style.visibility = st === 'tree' || st === 'view' || st === 'gnaw' ? 'hidden' : ''; $('toTree').classList.toggle('has', tree.waiting() > 0); $('hud').hidden = st === 'title'; $('result').hidden = st !== 'result'; ghostAt = time + (count < 2 ? .5 : 6);
   const k = stage(); [...$('dots').children].forEach((d, i) => d.className = i < k ? 'ok' : i === k ? 'on' : '');
-  $('open').hidden = !(st === 'score' && lines.length >= C.score.minLines);
+  const asis = !shop && !lines.length;
+  $('open').hidden = !(st === 'score' && (lines.length >= C.score.minLines || asis)); $('open').className = asis ? 'soft' : 'big'; $('open').textContent = asis ? t.asis : shop && shop.q[0] === 'dice' ? t.dice : t.open;
+  if (st === 'gnaw') { hint(t.gnawh); return; } if (shop && +store.get('best.stall')) { hint(''); return; }
   if (st === 'tree') { hint(tree.waiting() ? t.take : tree.f.some(o => !o.net) ? t.net : t.wait); return; }
   if (st === 'turn') hint(cutNo ? t.h5 : turned ? t.h2 : t.h1); else if (st === 'score') hint(torn ? t.tear : t.h3); else if (st === 'push') hint(t.h4); else if (st !== 'title') hint('');
 }
@@ -106,10 +116,10 @@ function pop(s) { const e = $('pop'); e.textContent = s; e.classList.remove('go'
 // ---- おろす
 function startCut(sd, x) { cut = { sd, y: Y0, c: cutNo ? null : null, i: 0, kx: clamp(sd * x, .02, V.max), hit: false, stuck: false, off: 0, arr: new Float32Array(N).fill(.6) }; knife.a = 1; au.duck(.35, .12); au.play('su', .35, .9); ui(); }
 function doCut(dt) {
-  const K = C.cut, s0 = seedX(cut.y, yaw, cut.sd, fruit.th); let ax = clamp(cut.sd * ptr.wx + cut.off, -.3, V.max), pen = s0 - ax;
+  const K = C.cut, s0 = seedX(cut.y, yaw, cut.sd, fruit.th, fruit.tw); let ax = clamp(cut.sd * ptr.wx + cut.off, -.3, V.max), pen = s0 - ax;
   let left = Math.min(Math.max(0, cut.y - ptr.wy), (cut.hit ? K.slideSpeed : K.speed) * fruit.cut * dt), moved = 0; const was = cut.hit; cut.stuck = false; cut.hit = pen > -.004 && s0 > 0;
   while (left > 0) {
-    const h = Math.min(.02, left), y = cut.y - h, s = seedX(y, yaw, cut.sd, fruit.th); pen = s - ax;
+    const h = Math.min(.02, left), y = cut.y - h, s = seedX(y, yaw, cut.sd, fruit.th, fruit.tw); pen = s - ax;
     if (s > 0 && pen > -.004) cut.hit = true;
     if (s > 0 && pen > K.slide) { cut.stuck = true; break; }
     const goal = Math.max(ax, s, .01), nx = Math.max(clamp(goal, cut.kx - .035, cut.kx + .035), Math.min(s, V.max - .02));
@@ -117,7 +127,7 @@ function doCut(dt) {
     while (cut.i < N && yAt(cut.i) >= y) cut.arr[cut.i++] = nx;
     if (y <= -1.27) return endCut();
   }
-  if (cut.stuck) { const s = seedX(cut.y - .02, yaw, cut.sd, fruit.th); if (ax > cut.kx) cut.kx = Math.min(ax, cut.kx + dt * 2); cut.kx = Math.max(cut.kx, Math.min(s0, V.max - .02)); if (s > V.max - .02) cut.kx = Math.min(cut.kx, V.max); }
+  if (cut.stuck) { const s = seedX(cut.y - .02, yaw, cut.sd, fruit.th, fruit.tw); if (ax > cut.kx) cut.kx = Math.min(ax, cut.kx + dt * 2); cut.kx = Math.max(cut.kx, Math.min(s0, V.max - .02)); if (s > V.max - .02) cut.kx = Math.min(cut.kx, V.max); }
   if (cut.hit && !was && time - (cut.t || -9) > .16) { cut.t = time; cut.hits = (cut.hits || 0) + 1; au.play('tok', 1, rand(.94, 1.06)); buzz(18); shake = 1; if (cut.hits < 3) pop(t.tok); }
   const v = moved / dt; au.level('cut', Math.min(.5, v * .22), .8 + v * .1);
   const nearS = s0 > 0 ? clamp(1 - (cut.kx - s0) / .1, 0, 1) : 0; au.level('scrape', v > .02 ? nearS * .55 : 0, .8 + v * .2);
@@ -125,16 +135,17 @@ function doCut(dt) {
 }
 function endCut() {
   const { sd, arr } = cut; while (cut.i < N) arr[cut.i++] = cut.kx;
-  const s = arr.slice(); for (let i = 1; i < N - 1; i++) arr[i] = Math.max((s[i - 1] + 2 * s[i] + s[i + 1]) / 4, seedX(yAt(i), yaw, sd, fruit.th));
+  const s = arr.slice(); for (let i = 1; i < N - 1; i++) arr[i] = Math.max((s[i - 1] + 2 * s[i] + s[i + 1]) / 4, seedX(yAt(i), yaw, sd, fruit.th, fruit.tw));
   const vol = volume(y => sample(arr, y), yaw, sd); fruit.vol += vol;
-  let gap = 0, n = 0; for (let y = -.8; y <= .8; y += .1) { gap += sample(arr, y) - seedX(y, yaw, sd, fruit.th); n++; }
+  let gap = 0, n = 0; for (let y = -.8; y <= .8; y += .1) { gap += sample(arr, y) - seedX(y, yaw, sd, fruit.th, fruit.tw); n++; }
   const c = arr.map(x => x * sd); if (sd > 0) cR = c; else cL = c;
-  falls.push({ sd, c, t: 0, vol, m: arr.reduce((a, b) => a + b) / N }); pop(gap / n < C.cut.near && vol > fruit.ideal * .4 ? t.near : vol < fruit.ideal * .38 ? t.far : '');
+  if (shop) shake = 0; falls.push({ sd, c, t: 0, vol, m: arr.reduce((a, b) => a + b) / N }); if (!shop) pop(gap / n < C.cut.near && vol > fruit.ideal * .4 ? t.near : vol < fruit.ideal * .38 ? t.far : '');
   au.quiet(); au.play('su', .8); buzz(10); cut = null; au.duck(1, .6); cutNo++; knife.a = 0; ptr.mode = ''; st = 'fall'; ui();
 }
 function lay() {
   const f = falls.reduce((a, b) => b.vol > a.vol ? b : a); fruit.main = f; f.used = true;
-  cheek = new Cheek(f.c, yaw, f.sd); cheek.stiff = fruit.stiff; cheek.from = f; cheek.k = 0; st = 'lay'; view = fit(VIEW.score); upload(true); ui();
+  cheek = new Cheek(f.c, yaw, f.sd); cheek.stiff = fruit.stiff; cheek.from = f; cheek.k = 0; st = 'lay'; view = fit(VIEW.score); upload(true);
+  if (shop && shop.q[0] === 'fillet') { fillet(); return; } ui();
 }
 
 // ---- 格子
@@ -145,9 +156,9 @@ function doScore(dt) {
   s.v = mix(s.v, (d + s.rest) / dt * .999, 1 - Math.exp(-dt * 14)); s.rest = 0;
   if (inn) s.on = true;
   if (s.on && inn) {
-    const slow = clamp((Math.log(S.fast) - Math.log(Math.max(.02, s.v))) / (Math.log(S.fast) - Math.log(S.slow)), 0, 2.2), goal = Math.min(1.12, S.shallow + (S.deep - S.shallow) * slow);
+    const slow = clamp((Math.log(S.fast) - Math.log(Math.max(.02, s.v))) / (Math.log(S.fast) - Math.log(S.slow)), 0, 2.2), goal = Math.min(1.12, S.shallow + (S.deep - S.shallow) * (slow + (shop ? C.stall.depth : 0)));
     s.d += (goal - s.d) * (1 - Math.exp(-dt / (S.follow * fruit.follow * (goal > .9 ? 2.6 : 1)))); s.max = Math.max(s.max, s.d);
-    if (s.d >= S.tear) { torn = true; au.play('tear', 1); buzz([20, 30, 40]); pop(t.tear); s.pts.push([ptr.wx, ptr.wy, .97]); endStroke(); ptr.mode = ''; ui(); return; }
+    if (s.d >= S.tear) { torn = true; au.play('tear', 1); buzz([20, 30, 40]); pop(t.tear); s.pts.push([ptr.wx, ptr.wy, .97]); endStroke(); ptr.mode = ''; ui(); if (shop) dice(); return; }
   }
   if (d > .02) s.pts.push([ptr.wx, ptr.wy, inn ? s.d : 0]); else p[2] = inn ? s.d : p[2];
   au.level('cut', inn ? Math.min(.45, s.v * .14) : 0, .7 + s.v * .08); au.level('glow', inn && s.d > S.glow ? (s.d - S.glow) * .9 : 0, 1 + Math.max(0, s.d - S.glow) * 1.4);
@@ -173,8 +184,14 @@ function lineMesh() {
 function upload(all) { mCheek.set(cheek.v, all ? cheek.ix : null); }
 
 // ---- 咲かせる
+// 三枚おろし：切れ目を入れず、2枚とも皿に並べる
+function fillet() {
+  const f = falls.find(f => f !== cheek.from), k = new Cheek(f.c, yaw, f.sd); mCheek2.set(k.v, k.ix); fil = k; cheek.to = 0; stroke = null; ptr.mode = ''; st = 'bloom'; popped = time; au.play('poto', .7); setTimeout(() => au.play('poto', .6, 1.15), 160); view = fit(VIEW.result); ui();
+}
+function dice() { stroke = null; torn = true; cheek.prepareDice(); upload(true); bloom(); }
 function openUp() {
-  if (st !== 'score' || lines.length < C.score.minLines) return; au.play('tap', 1); st = 'push'; view = fit(VIEW.push);
+  if (st === 'score' && !shop && !lines.length) { au.play('tap', 1); return fillet(); }
+  if (st !== 'score' || lines.length < C.score.minLines) return; if (shop && shop.q[0] === 'dice') { au.play('tap', 1); return dice(); } au.play('tap', 1); st = 'push'; view = fit(VIEW.push);
   if (torn) { cheek.prepareDice(); upload(true); } ui();
 }
 function doPush(dt) {
@@ -192,12 +209,63 @@ function bloom() {
   view = fit(VIEW.result); ui();
 }
 function finish() {
-  const r = clamp(fruit.vol / fruit.ideal, 0, 1), p = Math.round(r * 100), g = Math.round((1 - r) * fruit.g); res = { p, g }; count++; store.set('count', count); const best = Math.max(p, +store.get(bestKey(fruit.k)) || 0); store.set(bestKey(fruit.k), best);
-  $('sweet').textContent = fruit.soft ? t.sweet : ''; $('next').textContent = from >= 0 ? t.back : t.next; if (from >= 0) tree.take(from);
-  if (!torn) album.add(cheek, from >= 0, fruit.k);
-  st = 'result'; $('got').textContent = t.got.replace('{p}', p); $('left').textContent = g > 0 ? t.left.replace('{g}', g) : t.near; $('laugh').textContent = p < 70 ? t.laugh : ''; $('best').textContent = t['v_' + fruit.k] + ' ' + t.best.replace('{p}', best); shownAt = time; ui();
+  const r = clamp(fruit.vol / fruit.ideal, 0, 1), p = Math.round(r * 100), g = Math.round((1 - r) * fruit.g); res = { p, g }; count++; store.set('count', count); const best = Math.max(p, +store.get(bestKey(fruit.k)) || 0); store.set(bestKey(fruit.k), best); let dayBest = 0;
+  if (day) { const o = (store.get('day') || '').split(':'); dayBest = Math.max(p, +o[0] === day.d ? +o[1] : 0); store.set('day', day.d + ':' + dayBest); }
+  $('sweet').textContent = fruit.soft ? t.sweet : ''; $('next').textContent = from >= 0 ? t.back : day ? t.again : t.next; if (from >= 0) tree.take(from);
+  if (!torn && !fil) album.add(cheek, from >= 0, fruit.k);
+  res.say = day ? t.sayd.replace('{d}', utcDay()).replace('{p}', p) : t.say.replace('{p}', p); res.big = p + '%'; $('gnaw').hidden = g < 1;
+  st = 'result'; $('got').textContent = t.got.replace('{p}', p); $('left').textContent = g > 0 ? t.left.replace('{g}', g) : t.near; $('laugh').textContent = p < 70 ? t.laugh : ''; $('best').textContent = day ? t.dayb.replace('{p}', dayBest) + ' · ' + t['v_' + fruit.k] : t['v_' + fruit.k] + ' ' + t.best.replace('{p}', best); shownAt = time; ui();
 }
 let shownAt = 0;
+const utcDay = () => new Date((day ? day.d : today()) * 864e5).toLocaleDateString(lang, { timeZone: 'UTC', month: 'long', day: 'numeric' });
+
+// ---- 今日の1玉
+function startDay() { shop = null; const d = daily(); newFruit(-1, d.k, d); cam = { ...view }; pop(utcDay() + '\n' + t.dayn); }
+
+// ---- 種のまわりをかじる
+function toGnaw() {
+  st = 'gnaw'; core2 = new Core(y => sample(cR, y), y => sample(cL, y), fruit.th, fruit.tw + yaw, V); mFlesh.set(core2.v, core2.ix); view = VIEW.gnaw; cam = { ...view }; ui(); ghostAt = time + 1;
+}
+function doBite(first) {
+  if (!first && Math.hypot(ptr.x - ptr.bx, ptr.y - ptr.by) < 15) return; ptr.bx = ptr.x; ptr.by = ptr.y;
+  const d = ray(ptr.x, ptr.y), k = (TB + .36 - eye[1]) / d[1];
+  if (core2.bite(eye[0] + d[0] * k, -(eye[2] + d[2] * k), C.gnaw.bite)) { mFlesh.set(core2.v); au.play('su', .4, rand(1.5, 1.9)); au.play('tap', .35, rand(.7, .9)); buzz(9); shake = .8; dirty = 3; }
+  if (core2.left() < C.gnaw.done) { core2.clear(); mFlesh.set(core2.v); ptr.mode = ''; gnawed = true; au.play('chime', .6); buzz([10, 30, 10]); pop(t.clean); setTimeout(() => { if (st === 'gnaw') endGnaw(); }, 1100); }
+}
+function endGnaw() { st = 'result'; core2 = null; view = fit(VIEW.result); cam = { ...view }; $('gnaw').hidden = true; if (gnawed) $('left').textContent = t.clean; shownAt = time; ui(); }
+
+// ---- 屋台：60秒で、注文の皿を出す
+const DISH = ['flower', 'fillet', 'dice'], plates = {};
+const order = q => { let d; do d = DISH[Math.random() * 3 | 0]; while (q.length > 1 && q[q.length - 1] === d && q[q.length - 2] === d); return d; };
+function sampleDish(d) {
+  toTitle(); view = { p: .85, y: TB + .4, w: 1.5, h: 1.5, up: 0 }; spin = .3;
+  if (d === 'fillet') { const c = cheek.cut; cheek = new Cheek(c, 0, 1); cheek.to = 0; upload(true); mCheek2.set(cheek.v, cheek.ix); fil = cheek; }
+  if (d === 'dice') { torn = true; cheek.prepareDice(); cheek.dice = 1; cheek.b = .15; cheek.pose(); upload(true); }
+}
+function shoot(c) { cam = { ...view }; camera(0); draw(); const m = Math.min(cv.width, cv.height); c.getContext('2d').drawImage(cv, (cv.width - m) / 2, (cv.height - m) / 2, m, m, 0, 0, c.width, c.height); }
+function startShop() {
+  shop = null; for (const d of DISH) if (!plates[d]) { sampleDish(d); const c = plates[d] = document.createElement('canvas'); c.width = c.height = 220; shoot(c); }
+  shop = { t: C.stall.time, n: 0, q: [], sec: -1 }; while (shop.q.length < 3) shop.q.push(order(shop.q)); nextShop(); cam = { ...view };
+}
+function nextShop() {
+  $('orders').textContent = ''; for (const d of shop.q) { const b = document.createElement('div'), c = document.createElement('canvas'); c.width = c.height = 220; c.getContext('2d').drawImage(plates[d], 0, 0); b.append(c, t[d]); $('orders').append(b); }
+  newFruit(-1, KINDS[Math.random() * KINDS.length | 0]);
+}
+// 皮が破れたら角切りに。待っている人の注文にあれば、その人へ先に出す
+function serve() {
+  const made = torn ? 'dice' : fil ? 'fillet' : 'flower', i = shop.q.indexOf(made);
+  if (i >= 0) { shop.n++; shop.q.splice(i, 1); shop.q.push(order(shop.q)); pop(t.plates.replace('{n}', shop.n)); au.play('chime', .5); buzz(12); } else pop(t.extra);
+  nextShop();
+}
+function endShop() {
+  const n = shop.n, b = Math.max(n, +store.get('best.stall') || 0); store.set('best.stall', b); au.quiet(); au.play('chime', .7); buzz([12, 40, 18]);
+  const s = shop; toTitle(); shop = s; ptr.mode = ''; view = VIEW.result; cam = { ...view }; st = 'result'; res = { n, say: t.says.replace('{n}', n), big: t.plates.replace('{n}', n) };
+  $('got').textContent = t.shopend.replace('{n}', n); $('left').textContent = $('laugh').textContent = $('sweet').textContent = ''; $('best').textContent = t.shopbest.replace('{n}', b); $('next').textContent = t.again; $('gnaw').hidden = true; shownAt = time; ui();
+}
+function tickShop(s) {
+  if (!shop || st === 'result') return; shop.t -= s; const c = Math.max(0, Math.ceil(shop.t)); if (c !== shop.sec) { shop.sec = c; $('clock').textContent = c; $('clock').classList.toggle('hot', c <= 10); if (c <= 5 && c) au.play('tap', .5, 1.3); } if (shop.t <= 0) endShop();
+}
+const pace = () => shop ? C.stall.speed : 1;
 
 // ---- 指
 const ptr = { id: null, x: 0, y: 0, x0: 0, y0: 0, wx: 0, wy: 0, mode: '' };
@@ -211,6 +279,7 @@ cv.addEventListener('pointerdown', e => {
   else if (st === 'score' && cam.p > 1.3) { stroke = { pts: [[ptr.wx, ptr.wy, cheek.inside(ptr.wx, ptr.wy) ? .2 : 0]], v: 3, d: .3, max: 0, rest: 0, on: false }; ptr.mode = 'score'; }
   else if (st === 'push') { push = { y: ptr.y, b: cheek.b / .82, last: cheek.b / .82, v: 0 }; ptr.mode = 'push'; }
   else if (st === 'result' || st === 'view') ptr.mode = 'look';
+  else if (st === 'gnaw' && !gnawed) { ptr.mode = 'gnaw'; doBite(true); }
 });
 cv.addEventListener('pointermove', e => {
   if (e.pointerId !== ptr.id) return; const px = ptr.x; track(e); const dx = ptr.x - ptr.x0, dy = ptr.y - ptr.y0;
@@ -223,6 +292,7 @@ cv.addEventListener('pointermove', e => {
   }
   if (ptr.mode === 'turn') { yaw += (ptr.x - px) / Math.min(vw, 520) * 3.4; dirty = 2; if (!turned && Math.abs(Math.sin(yaw)) < .3) { turned = true; ui(); } }
   if (ptr.mode === 'fruit') { const o = tree.f[ptr.fi]; if (o && !o.net) o.up = clamp((ptr.y0 - ptr.y) / (vh * .16), 0, .97); if (o) o.v += (ptr.x - px) * .004; }
+  if (ptr.mode === 'gnaw') doBite();
   if (ptr.mode === 'look') { spin += (ptr.x - px) * .009; }
 });
 const lose = e => {
@@ -246,16 +316,16 @@ function treeUp(e) {
 }
 let fading = false;
 function fade(f) { if (fading) return; fading = true; $('fade').classList.add('on'); setTimeout(() => { f(); $('fade').classList.remove('on'); fading = false; }, 230); }
-function toTree() { kind('apple'); st = 'tree'; view = VIEW.tree; cam = { ...view }; cut = null; stroke = null; push = null; fruit = { th: .15, seen: false }; tree.open(); au.quiet(); au.duck(0, .5); au.level('bugs', .07); ui(); }
+function toTree() { shop = day = fil = null; kind('apple'); st = 'tree'; view = VIEW.tree; cam = { ...view }; cut = null; stroke = null; push = null; fruit = { th: .15, tw: 0, seen: false }; tree.open(); au.quiet(); au.duck(0, .5); au.level('bugs', .07); ui(); }
 
 // ---- 花の図鑑
 let shelf = false; const queue = new Set(); let watch;
-const day = e => new Date(e.t).toLocaleDateString(lang, { year: 'numeric', month: 'long', day: 'numeric' });
+const dateOf = e => new Date(e.t).toLocaleDateString(lang, { year: 'numeric', month: 'long', day: 'numeric' });
 function openAlbum(keep) {
   shelf = true; $('album').hidden = false; if (keep) return; queue.clear(); watch?.disconnect();
   $('none').hidden = album.a.length > 0; $('grid').textContent = ''; $('album').scrollTop = 0;
   watch = new IntersectionObserver(l => l.forEach(x => { const b = x.target; if (!b.done) x.isIntersecting ? queue.add(b) : queue.delete(b); }), { root: $('album'), rootMargin: '200px' });
-  for (const e of [...album.a].reverse()) { const b = document.createElement('button'), c = document.createElement('canvas'); c.width = c.height = 260; const s = document.createElement('small'); s.textContent = t['v_' + album.kind(e)] + (e.w ? ' · ' + t.tree : ''); b.append(c, day(e), s); b.e = e; b.cv = c; b.onclick = () => look(e); $('grid').append(b); watch.observe(b); }
+  for (const e of [...album.a].reverse()) { const b = document.createElement('button'), c = document.createElement('canvas'); c.width = c.height = 260; const s = document.createElement('small'); s.textContent = t['v_' + album.kind(e)] + (e.w ? ' · ' + t.tree : ''); b.append(c, dateOf(e), s); b.e = e; b.cv = c; b.onclick = () => look(e); $('grid').append(b); watch.observe(b); }
   $('shut').focus({ preventScroll: true });
 }
 // ---- 市場：切る実を選ぶ。並び順は順位ではない
@@ -272,12 +342,13 @@ function openMarket() {
   $('leave').focus({ preventScroll: true });
 }
 function shutMarket() { shelf = false; $('market').hidden = true; queue.clear(); }
-const play = () => count < C.seed.visibleFruits ? newFruit() : openMarket();
+const play = () => { shop = null; return count < C.seed.visibleFruits ? newFruit() : openMarket(); };
 function shutAlbum() { shelf = false; $('album').hidden = true; queue.clear(); }
-function flower(e) { kind(album.kind(e)); st = 'view'; cheek = album.grow(e); fruit = { th: .15, seen: false, soft: !!e.w }; torn = false; falls = []; cut = null; lines = []; push = null; dish = 1; core = cy = 0; glow = 0; }
-function look(e) { au.play('tap', 1); flower(e); upload(true); spin = .3; view = fit(VIEW.view); cam = { ...view }; shutAlbum(); ui(); hint(t['v_' + album.kind(e)] + '\n' + day(e)); }
+function flower(e) { shop = day = fil = null; kind(album.kind(e)); st = 'view'; cheek = album.grow(e); fruit = { th: .15, seen: false, soft: !!e.w }; torn = false; falls = []; cut = null; lines = []; push = null; dish = 1; core = cy = 0; glow = 0; }
+function look(e) { au.play('tap', 1); flower(e); upload(true); spin = .3; view = fit(VIEW.view); cam = { ...view }; shutAlbum(); ui(); hint(t['v_' + album.kind(e)] + '\n' + dateOf(e)); }
 // 小さな絵は、見える所に来た時に1枚ずつ咲かせて写す
 function thumb() {
+  fil = null; shop = null;
   const b = queue.values().next().value; if (!b) return; queue.delete(b); b.done = true;
   if (b.kind) {
     kind(b.kind); st = 'turn'; fruit = { th: .15, seen: false }; yaw = 1.05; cR = none(); cL = noneL(); cutNo = 0; cut = null; falls = []; cheek = null; torn = false; dish = 0; core = cy = seedA = 0; view = { p: .14, y: -.02, w: 1.42, h: 1.42, up: 0 }; if (V.zoom > 1) view.w = view.h *= V.zoom;
@@ -294,21 +365,21 @@ function update(dt) {
     const kx = cut ? cut.sd * cut.kx : knife.x, ky = cut ? cut.y : 2.2; knife.x = cut ? kx : knife.x; knife.y += (ky - knife.y) * (cut ? 1 : .1);
     const want = fruit.seen ? 1 : 0; seedA += (want - seedA) * .1;
   }
-  for (const f of falls) if (f.t < 1) { const o = f.t; f.t = Math.min(1, f.t + dt / .7); busy = true; if (o < .62 && f.t >= .62) { au.play('poto', .8); buzz(14); } }
-  if (st === 'fall' && falls[falls.length - 1].t >= .9) { if (cutNo < 2) { st = 'turn'; ui(); } else { busy = true; cy = Math.min(1, cy + dt / .9); if (cy >= 1) lay(); } }
-  if (st === 'lay') { busy = true; cheek.k = Math.min(1, cheek.k + dt / .75); core += dt * 2; if (cheek.k >= 1) { st = 'score'; ui(); } }
+  for (const f of falls) if (f.t < 1) { const o = f.t; f.t = Math.min(1, f.t + dt * pace() / .7); busy = true; if (o < .62 && f.t >= .62) { au.play('poto', .8); buzz(14); } }
+  if (st === 'fall' && falls[falls.length - 1].t >= .9) { if (cutNo < 2) { st = 'turn'; ui(); } else { busy = true; cy = Math.min(1, cy + dt * pace() / .9); if (cy >= 1) lay(); } }
+  if (st === 'lay') { busy = true; cheek.k = Math.min(1, cheek.k + dt * pace() / .75); core += dt * 2 * pace(); if (cheek.k >= 1) { st = 'score'; ui(); } }
   if (st === 'score' && ptr.mode === 'score') doScore(dt);
-  if (st === 'push' || st === 'bloom' || st === 'result') dish = Math.min(1, dish + dt / .5);
+  if (st === 'push' || st === 'bloom' || st === 'result') dish = Math.min(1, dish + dt * pace() / .5);
   if (st === 'push') { busy = true; doPush(dt); }
   if (st === 'bloom' || st === 'result') {
-    cheek.b += ((torn ? .15 : cheek.to) - cheek.b) * (1 - Math.exp(-dt * 13)); if (torn) cheek.dice = Math.min(1, cheek.dice + dt / 1.3);
-    if (st === 'bloom' && time - popped > 1.7) finish(); busy = true; if (ptr.mode !== 'look') spin += dt * .16;
+    cheek.b += ((torn ? .15 : cheek.to) - cheek.b) * (1 - Math.exp(-dt * 13)); if (torn) cheek.dice = Math.min(1, cheek.dice + dt * pace() / 1.3);
+    busy = true; if (st === 'bloom' && time - popped > (shop ? .75 : fil ? 1.1 : 1.7)) { shop ? serve() : finish(); return true; } if (ptr.mode !== 'look') spin += dt * .16;
   }
   if (st === 'title' || st === 'view') { if (ptr.mode !== 'look') spin += dt * .2; busy = true; }
   if (st === 'tree') { busy = true; tree.step(dt, () => { au.play('poto', 1, .9); buzz([16, 60, 8]); pop(t.fell); ui(); }); }
   if (cheek && st !== 'tree' && st !== 'lay' && st !== 'score') { const m = cheek.step(dt); if (m || torn && cheek.dice < 1 || cheek.poseB !== cheek.b || cheek.poseD !== cheek.dice) { cheek.poseB = cheek.b; cheek.poseD = cheek.dice; cheek.pose(); upload(); } }
   // 待っている人にだけ、指の動きを見せる
-  const g = ptr.id === null && time > ghostAt && !document.querySelector('.sheet:not([hidden])') ? st === 'turn' ? (cut ? '' : cutNo ? 'cut' : turned ? 'cut' : 'turn') : st === 'score' ? (lines.length < 4 ? 'score' : '') : st === 'push' ? 'push' : st === 'tree' && !tree.waiting() && tree.f.some(o => !o.net) ? 'net' : '' : '';
+  const g = ptr.id === null && time > ghostAt && !(shop && +store.get('best.stall')) && !document.querySelector('.sheet:not([hidden])') ? st === 'turn' ? (cut ? '' : cutNo ? 'cut' : turned ? 'cut' : 'turn') : st === 'score' ? (lines.length < 4 ? 'score' : '') : st === 'push' ? 'push' : st === 'gnaw' && !gnawed ? 'turn' : st === 'tree' && !tree.waiting() && tree.f.some(o => !o.net) ? 'net' : '' : '';
   if (($('ghost').dataset.g || '') !== g) { if (g) { $('ghost').dataset.g = g; const p = g === 'net' ? toPx(...tree.center(tree.f.findIndex(o => !o.net))) : 0; $('ghost').style.left = p ? p[0] + 'px' : ''; $('ghost').style.top = p ? p[1] + 'px' : ''; $('ghost').style.setProperty('--gx', (cutNo ? -falls[0].sd : 1) * .2 * vh / 2 / cam.h * Math.min(1, 1) + 'px'); } else delete $('ghost').dataset.g; }
   return busy;
 }
@@ -319,7 +390,7 @@ const ONE = [[1, 1, 1], [1, 1, 1], [1, 1, 1]];
 let pass = 0;                                      // 1 は、太陽から見た影を描いている間
 function use(n) {
   const { p, u } = P[pass ? n + 'S' : n]; gl.useProgram(p); gl.uniformMatrix4fv(u.uVP, false, pass ? LP : VP);
-  if (!pass) { gl.uniform3fv(u.uEye, eye); gl.uniformMatrix4fv(u.uLP, false, LP); gl.uniform1f(u.uShOn, G.shadow ? 1 : 0); gl.uniform4fv(u.uSh, sh); gl.uniform1f(u.uGlow, 0); gl.uniform1f(u.uRipe, 1); gl.uniform3fv(u.uK, V.col); gl.uniform1f(u.uSweet, fruit && fruit.soft ? 1 : 0); const l = st === 'tree' ? tree.light() : ONE; gl.uniform3fv(u.uSun, l[0]); gl.uniform3fv(u.uAmb, l[1]); gl.uniform3fv(u.uBgc, l[2]); } return u;
+  if (!pass) { gl.uniform3fv(u.uEye, eye); gl.uniformMatrix4fv(u.uLP, false, LP); gl.uniform1f(u.uShOn, G.shadow ? 1 : 0); gl.uniform4fv(u.uSh, sh); gl.uniform1f(u.uGlow, 0); gl.uniform1f(u.uRipe, 1); gl.uniform1f(u.uWet, fil ? .22 : 1); gl.uniform3fv(u.uK, V.col); gl.uniform1f(u.uSweet, fruit && fruit.soft ? 1 : 0); const l = st === 'tree' ? tree.light() : ONE; gl.uniform3fv(u.uSun, l[0]); gl.uniform3fv(u.uAmb, l[1]); gl.uniform3fv(u.uBgc, l[2]); } return u;
 }
 function draw() {
   if (G.shadow) { pass = 1; G.shadow.begin(); objects(); G.shadow.end(); pass = 0; }
@@ -333,7 +404,7 @@ function draw() {
     G.back.begin(); const u = use('sky'), a = vw / vh, b = 128 / 160; gl.uniform2f(u.uFit, Math.min(1, a / b), Math.min(1, b / a)); mRoom.draw(); G.back.end(); objects(); use('copy'); gl.depthFunc(gl.LEQUAL); mRoom.draw(); gl.depthFunc(gl.LESS); tree.drawNets(use, gl); return;
   }
   G.back.begin(); const u = use('room');
-  gl.uniform3fv(u.uRt, rt); gl.uniform3fv(u.uUp, up); gl.uniform3fv(u.uFw, fw); gl.uniform2f(u.uTan, TAN * asp, TAN); gl.uniform1f(u.uTb, TB - .17);
+  gl.uniform1i(u.uE, shop ? 7 : 1); gl.uniform3fv(u.uRt, rt); gl.uniform3fv(u.uUp, up); gl.uniform3fv(u.uFw, fw); gl.uniform2f(u.uTan, TAN * asp, TAN); gl.uniform1f(u.uTb, TB - .17);
   mRoom.draw(); G.back.end(); objects(); use('copy'); gl.depthFunc(gl.LEQUAL); mRoom.draw(); gl.depthFunc(gl.LESS);
 }
 function objects() {
@@ -341,7 +412,7 @@ function objects() {
   let u;
 
   if (st === 'turn' || st === 'fall' || st === 'lay') {
-    u = use('fruit'); gl.uniform1f(u.uTh, fruit.th); gl.uniform2f(u.uSd, V.seedW, V.seedH);
+    u = use('fruit'); gl.uniform1f(u.uTh, fruit.th); gl.uniform2f(u.uSd, V.seedW, V.seedH); gl.uniform2f(u.uSw, Math.cos(yaw + fruit.tw), Math.sin(yaw + fruit.tw));
     gl.uniform2f(u.uYaw, Math.cos(yaw), Math.sin(yaw));
     const jit = shake * Math.sin(time * 90) * .012; let r = cR, l = cL;
     if (cut) { const a = cut.arr.map((x, i) => cut.sd * (i < cut.i ? x : cut.kx)); if (cut.sd > 0) r = a; else l = a; }
@@ -355,18 +426,22 @@ function objects() {
     for (const f of falls) { if (f.used) continue; const e = ease(f.t), m = mul(move(f.sd * (.12 * smooth(0, .15, f.t) + 2.45 * e), (TB + .8) * e + Math.sin(f.t * Math.PI) * .1, -.5 * e), rotZ(-f.sd * Math.PI / 2 * smooth(.05, .75, f.t))); gl.uniform1f(u.uMode, f.sd > 0 ? 2 : 3); gl.uniform1fv(u.uR, f.sd > 0 ? f.c : cR); gl.uniform1fv(u.uLf, f.sd > 0 ? cL : f.c); gl.uniformMatrix4fv(u.uM, false, m); mFruit.draw(); }
   }
   u = use('lit'); gl.uniform1f(u.uGlow, glow); gl.uniform3f(u.uS, 1, 1, 1);
-  if (cheek) {
+  if (st === 'gnaw') {
+    const m = mul(move(shake * Math.sin(time * 70) * .015, TB + .34, 0), mul(LAY, rotY(-Math.PI / 2))); gl.uniformMatrix4fv(u.uM, false, m); if (!gnawed) mFlesh.draw(); gl.uniform3f(u.uS, fruit.th, 1, 1); mStone.draw(); gl.uniform3f(u.uS, 1, 1, 1);
+  } else if (fil && (st === 'bloom' || st === 'result' || st === 'title')) {
+    const o = rotY(spin); [[mCheek, cheek, -.74, .2], [mCheek2, fil, .74, -.2]].forEach(([h, k, x, a]) => { gl.uniformMatrix4fv(u.uM, false, mul(move(0, TB + .1 + k.H0 * .86, 0), mul(o, mul(move(x, 0, 0), mul(rotY(a), mul(scale(.86), LAY)))))); h.draw(); });
+  } else if (cheek) {
     let y = TB + cheek.H0 + .02, m;
     if (st === 'lay') { const e = ease(cheek.k), f = cheek.from; m = mul(move(f.sd * 2.5 * (1 - e), y + Math.sin(e * Math.PI) * .25, -.5 * (1 - e)), mul(rotY(-f.sd * Math.PI / 2 * (1 - e)), LAY)); }
     else { const b = clamp(cheek.b, 0, 1), k = torn ? cheek.dice : 0; y = TB + mix(.02, .1, dish) + mix(cheek.H0 * (1 - b) , 0, k) + (torn ? .5 * ease(dish) * (1 - k) : 0); m = mul(move(0, y, 0), mul(rotY(spin), LAY)); }
     gl.uniformMatrix4fv(u.uM, false, m); mCheek.draw(torn && cheek.dice > .12 ? cheek.fleshIx : mCheek.n);
     if (!pass && st === 'score' && lineMesh()) { gl.enable(gl.BLEND); gl.uniform4f(u.uC, 1, 1, 1, 1); mLine.draw(); gl.disable(gl.BLEND); }
   }
-  if (dish > 0) { gl.uniform4f(u.uC, .97, .98, .95, torn ? 0 : 1); gl.uniformMatrix4fv(u.uM, false, move(dishX(), TB + .06, 0)); (torn ? mBowl : mPlate).draw(); }
+  if (dish > 0) { const bowl = torn && st !== 'gnaw'; gl.uniform4f(u.uC, .97, .98, .95, bowl ? 0 : 1); gl.uniformMatrix4fv(u.uM, false, move(dishX(), TB + .06, 0)); (bowl ? mBowl : mPlate).draw(); }
   if (st === 'turn' && cut) { gl.uniformMatrix4fv(u.uM, false, mul(mul(move(knife.x + shake * Math.sin(time * 110) * .012, cut.y, .95), rotY(.13 * cut.sd)), move(0, 0, -.85))); mKnife.draw(); }
   gl.uniformMatrix4fv(u.uM, false, move(0, 0, 0)); mBoard.draw();
   if (!pass && seedA > .02 && (st === 'turn' || st === 'fall')) {
-    gl.enable(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.enable(gl.CULL_FACE); gl.cullFace(gl.FRONT); gl.uniform4f(u.uC, 1, 1, 1, .62 * seedA); gl.uniform3f(u.uS, fruit.th, 1, 1); gl.uniformMatrix4fv(u.uM, false, cy ? mul(rotY(-1.25 * falls[1].sd * ease(Math.min(1, cy * 1.6))), rotY(yaw)) : rotY(yaw)); mSeed.draw(); gl.disable(gl.CULL_FACE); gl.enable(gl.DEPTH_TEST); gl.disable(gl.BLEND);
+    gl.enable(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.enable(gl.CULL_FACE); gl.cullFace(gl.FRONT); gl.uniform4f(u.uC, 1, 1, 1, .62 * seedA); gl.uniform3f(u.uS, fruit.th, 1, 1); gl.uniformMatrix4fv(u.uM, false, cy ? mul(rotY(-1.25 * falls[1].sd * ease(Math.min(1, cy * 1.6))), rotY(yaw + fruit.tw)) : rotY(yaw + fruit.tw)); mSeed.draw(); gl.disable(gl.CULL_FACE); gl.enable(gl.DEPTH_TEST); gl.disable(gl.BLEND);
   }
 }
 // 2回目を切っている間は、切り終えた側だけを平らにする
@@ -383,35 +458,49 @@ const ease = k => k * k * (3 - 2 * k), dishX = () => 5 * (1 - ease(dish)) ** 2;
 let tick = false, last = 0, slow = 0, seen = 0, frames = 0;
 function frame(now) {
   requestAnimationFrame(frame); const raw = now - last; last = now; if (document.hidden) return; if (shelf) return thumb();
-  const dt = clamp(raw / 1000, .001, .04), busy = update(dt), moving = camera(dt);
+  const dt = clamp(raw / 1000, .001, .04), busy = (tickShop(Math.min(.25, raw / 1000)), update(dt)), moving = camera(dt);
   const skip = PHONE && (st === 'title' || st === 'tree' && ptr.id === null && !tree.f.some(o => o.vy)) && (tick = !tick);        // 題名の画面は半分のコマ数で足りる
   if (!skip && (busy || moving || dirty > 0)) { dirty--; draw(); frames++; if (raw < 100) { slow += (raw - slow) * .05; if (++seen > 50 && slow > 21 && ratio > C.render.minRatio && !/[?&]r=/.test(location.search)) { ratio = Math.max(C.render.minRatio, ratio * .8); seen = 0; slow = 16; size(); } else if (seen > 120 && slow > 26 && G.shadow) { G.shadow = null; seen = 0; } } }
 }
 
 // ---- 画面
 function toTitle() {
-  kind('apple');
-  st = 'title'; view = VIEW.title; torn = false; fruit = { th: .15, seen: false }; const c = Float32Array.from({ length: N }, (_, i) => Math.max(.14, seedX(yAt(i), 0, 1, .15)));
+  kind('apple'); shop = day = fil = core2 = null;
+  st = 'title'; view = VIEW.title; torn = false; fruit = { th: .15, tw: 0, seen: false }; const c = Float32Array.from({ length: N }, (_, i) => Math.max(.14, seedX(yAt(i), 0, 1, .15)));
   cheek = new Cheek(c, 0, 1); let k = 0; const w = () => Math.sin(++k * 12.9) * .025;
   for (const x of [-.56, -.28, 0, .28, .56]) cheek.lines.push(makeLine([[x + w(), -1.2], [x + w() * 2, 0], [x + w(), 1.2]], .92)); for (const y of [-.78, -.5, -.24, .04, .3, .57, .84]) cheek.lines.push(makeLine([[-1, y + w()], [0, y + w() * 2], [1, y + w()]], .92));
   cheek.build(); cheek.b = cheek.to = 1; cheek.cells.forEach(c => c.b = 1); cheek.pose(); upload(true); dish = 1; falls = []; cut = null; lines = []; push = null; core = 0; au.duck(1); au.level('bugs', 0); cam = { ...view }; ui();
 }
-function next() { au.play('tap', 1); from >= 0 ? fade(toTree) : play(); }
+function next() { au.play('tap', 1); from >= 0 ? fade(toTree) : shop ? fade(startShop) : day ? startDay() : play(); }
+$('toDay').onclick = () => { au.unlock(); au.play('tap', 1); fade(startDay); };
+$('toStall').onclick = () => { au.unlock(); au.play('tap', 1); fade(startShop); };
+$('gnaw').onclick = () => { au.play('tap', 1); fade(toGnaw); };
 $('toTree').onclick = () => { au.unlock(); au.play('tap', 1); fade(toTree); };
 $('start').onclick = () => { au.unlock(); au.play('tap', 1); play(); };
 $('leave').onclick = () => { au.play('tap', 1); shutMarket(); toTitle(); };
 $('next').onclick = next; $('open').onclick = openUp; $('toAlbum').onclick = () => { au.unlock(); au.play('tap', 1); openAlbum(); };
 $('shut').onclick = () => { au.play('tap', 1); shutAlbum(); toTitle(); };
-$('home').onclick = () => { if (st === 'view') { au.play('tap', 1); openAlbum(true); return; } au.quiet(); au.play('tap', 1); fade(toTitle); };
+$('home').onclick = () => { if (st === 'gnaw') { au.play('tap', 1); endGnaw(); return; } if (st === 'view') { au.play('tap', 1); openAlbum(true); return; } au.quiet(); au.play('tap', 1); fade(toTitle); };
 const setMute = m => { root.classList.toggle('off', m); $('snd').setAttribute('aria-pressed', !m); au.mute(m); store.set('mute', m ? 1 : ''); };
 $('snd').onclick = () => setMute(!root.classList.contains('off'));
 $('how').onclick = () => { $('help').hidden = false; $('help').firstElementChild.scrollTop = 0; $('help').querySelector('[data-close]').focus({ preventScroll: true }); };
 document.querySelectorAll('.sheet').forEach(s => s.addEventListener('click', e => { if (e.target === s || e.target.closest('[data-close]')) s.hidden = true; }));
 addEventListener('keydown', e => { if (e.key === 'Escape') document.querySelectorAll('.sheet').forEach(s => s.hidden = true); });
 $('pc').hidden = !matchMedia('(hover:hover) and (pointer:fine)').matches;
+// 咲いた花の写真を1枚作る。画面の部品は写らない
+async function photo() {
+  const keep = ratio, v = view, c0 = cam, w = 1080, h = 1290, c = document.createElement('canvas'), x = c.getContext('2d'); c.width = w; c.height = h;
+  ratio = w / Math.min(vw, vh); size(); view = { p: .74, y: TB + .48, w: 1.62 * V.zoom, h: 1.62 * V.zoom, up: 0 }; cam = { ...view }; camera(0); draw(); const m = Math.min(cv.width, cv.height); x.drawImage(cv, (cv.width - m) / 2, (cv.height - m) / 2, m, m, 0, 0, w, w);
+  ratio = keep; view = v; cam = c0; size(); camera(0); draw();
+  x.fillStyle = '#fff9ea'; x.fillRect(0, w, w, h - w); x.textBaseline = 'middle'; x.textAlign = 'center'; x.direction = root.dir;
+  const put = (s, X, max, size, col) => { let z = size; do { x.font = `900 ${z}px "Mango Title",system-ui,"Hiragino Maru Gothic ProN","Noto Sans",sans-serif`; z -= 4; } while (x.measureText(s).width > max && z > 24); x.fillStyle = col; x.fillText(s, X, w + (h - w) / 2 + 4); };
+  put(t.name, 350, 600, 110, '#c62f1d'); put(res.big, 850, 380, 120, '#17383b');
+  return new Promise(r => c.toBlob(b => r(new File([b], 'mango.jpg', { type: 'image/jpeg' })), 'image/jpeg', .9));
+}
+$('save').onclick = async () => { const a = document.createElement('a'); a.href = URL.createObjectURL(await photo()); a.download = 'mango.jpg'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 9e3); };
 $('share').onclick = async () => {
-  const url = shareUrl(), msg = t.say.replace('{p}', res.p) + ' #techgym';
-  if (PHONE && navigator.share) { try { await navigator.share({ text: msg, url }); return; } catch (e) { if (e.name === 'AbortError') return; } }
+  const url = shareUrl(), msg = res.say + ' #techgym';
+  if (PHONE && navigator.share) { try { const f = [await photo()]; await navigator.share(navigator.canShare?.({ files: f }) ? { text: msg + '\n' + url, files: f } : { text: msg, url }); return; } catch (e) { if (e.name === 'AbortError') return; } }
   const m = encodeURIComponent(msg), w = encodeURIComponent(url), both = encodeURIComponent(msg + '\n' + url);
   $('via').innerHTML = [['X', `https://twitter.com/intent/tweet?text=${m}&url=${w}`], ['LINE', `https://line.me/R/share?text=${both}`], ['WhatsApp', `https://wa.me/?text=${both}`], ['Facebook', `https://www.facebook.com/sharer/sharer.php?u=${w}`]].map(([n, h]) => `<a href="${h}" target="_blank" rel="noopener">${n}</a>`).join('') + '<button id="copy" style="grid-column:1/-1"></button>';
   $('copy').textContent = t.copy; $('copy').onclick = async () => { try { await navigator.clipboard.writeText(msg + '\n' + url); $('copy').textContent = t.copied; } catch { $('copy').textContent = url; } };
@@ -426,4 +515,4 @@ addEventListener('resize', size);
 setLang(page !== 'ja' ? page : LANGS.includes(store.get('lang')) ? store.get('lang') : pick(navigator.languages));
 setMute(!!store.get('mute')); size(); if (SHOT) root.classList.add('shot'); toTitle(); requestAnimationFrame(frame);
 au.loadSounds(p => { $('start').textContent = `${t.load} ${Math.round(p * 100)}%`; }).catch(() => { }).then(() => { ready = true; $('start').disabled = false; $('start').textContent = t.start; });
-if (/[?&]debug/.test(location.search)) window.__m = { G, tree, album, toPx, bench(n) { const p = new Uint8Array(4), t = performance.now(); for (let i = 0; i < n; i++) { draw(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, p); } return (performance.now() - t) / n; }, get s() { return { st, yaw, cut, lines, cheek, torn, fruit, res, frames, ratio, slow, cam }; }, set(f) { f({ setYaw: v => yaw = v, setCount: v => count = v, newFruit }); }, seed: (y, sd) => seedX(y, yaw, sd, fruit.th), px: (x, y, z) => { const w = VP[3] * x + VP[7] * y + VP[11] * z + VP[15]; return [((VP[0] * x + VP[4] * y + VP[8] * z + VP[12]) / w + 1) / 2 * vw, (1 - (VP[1] * x + VP[5] * y + VP[9] * z + VP[13]) / w) / 2 * vh]; }, faceY, view: v => { Object.assign(VIEW.title, v); } };
+if (/[?&]debug/.test(location.search)) window.__m = { photo, daily, get shop() { return shop; }, get core2() { return core2; }, G, tree, album, toPx, bench(n) { const p = new Uint8Array(4), t = performance.now(); for (let i = 0; i < n; i++) { draw(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, p); } return (performance.now() - t) / n; }, get s() { return { st, yaw, cut, lines, cheek, torn, fruit, res, frames, ratio, slow, cam }; }, set(f) { f({ setYaw: v => yaw = v, setCount: v => count = v, newFruit }); }, seed: (y, sd) => seedX(y, yaw, sd, fruit.th, fruit.tw), px: (x, y, z) => { const w = VP[3] * x + VP[7] * y + VP[11] * z + VP[15]; return [((VP[0] * x + VP[4] * y + VP[8] * z + VP[12]) / w + 1) / 2 * vw, (1 - (VP[1] * x + VP[5] * y + VP[9] * z + VP[13]) / w) / 2 * vh]; }, faceY, view: v => { Object.assign(VIEW.title, v); } };

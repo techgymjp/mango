@@ -3,7 +3,7 @@
 const L3 = [-.42, .68, -.6];                       // 朝日の向き（奥の窓から）
 const COMMON = `precision highp float;
 uniform vec3 uEye;uniform float uGlow,uShOn;uniform sampler2D uN,uE,uSM,uWD;uniform mat4 uLP;uniform vec4 uSh[3];
-const vec3 L=vec3(-.4205,.6808,-.6007);uniform vec3 uSun,uAmb;uniform float uRipe,uSweet;uniform vec3 uK[7];
+const vec3 L=vec3(-.4205,.6808,-.6007);uniform vec3 uSun,uAmb;uniform float uRipe,uSweet,uWet;uniform vec3 uK[7];
 #define SUN (vec3(3.3,2.85,2.15)*uSun)
 vec3 lin(vec3 c){return pow(c,vec3(2.2));}
 vec3 tone(vec3 c){c*=.92;c=(c*(2.51*c+.03))/(c*(2.43*c+.59)+.14);return pow(clamp(c,0.,1.),vec3(1./2.2));}
@@ -65,7 +65,7 @@ vec3 flesh(vec2 uv,float h,float e,vec3 N,vec3 V,vec3 W){
  l+=vec3(.9,.55,.12)*(pow(e,6.)*.22*(1.-h)+uGlow*.8*(1.-h));
  vec3 o=c*l;
  float ro=mix(.05,.34,smoothstep(.35,.65,w.g));vec3 R=reflect(-V,N);
- o+=env(R,ro)*fres(N,V,.04)*mix(1.25,.35,ro*3.)*ao*mix(.45,1.,s.x);
+ o+=env(R,ro)*fres(N,V,.04)*mix(1.25,.35,ro*3.)*uWet*ao*mix(.45,1.,s.x);
  return o;}
 vec3 wood(vec2 p){
  vec4 a=texture2D(uN,p*vec2(.16,.035)+.31),b=texture2D(uN,p*vec2(2.6,.05)),d=texture2D(uN,p*vec2(7.,.11));
@@ -85,12 +85,12 @@ void main(){vec3 p=vec3(aP.x*uYaw.x+aP.z*uYaw.y,aP.y,-aP.x*uYaw.y+aP.z*uYaw.x);
  if(uMode>1.5){if(uMode<2.5){vF=r-p.x;p.x=max(p.x,r);vS=-1.;}else{vF=p.x-l;p.x=min(p.x,l);}vA=9.;vB=9.;}
  else if(uMode>.5){vF=max(p.x-r,l-p.x);vS=p.x>0.?1.:-1.;p.x=clamp(p.x,l,r);}
  vP=p;vQ=aP;vec4 w=uM*vec4(p,1.);vW=w.xyz;vN=mat3(uM)*n;gl_Position=uVP*w;}`,
-  COMMON + `uniform mat4 uM;uniform vec2 uYaw;uniform float uKy,uTh,uMode;uniform vec2 uSd;uniform vec2 uSeam;
+  COMMON + `uniform mat4 uM;uniform vec2 uYaw;uniform float uKy,uTh,uMode;uniform vec2 uSd,uSw;uniform vec2 uSeam;
 varying vec3 vW,vN,vQ,vP;varying float vF,vA,vB,vS;
 void main(){vec3 V=normalize(uEye-vW),N=normalize(vN),c;
  if(vF>0.){N=mat3(uM)*vec3(vS,0.,0.);
   c=flesh(vP.zy,0.,0.,N,V,vW);
-  vec3 s=vec3(vP.x*uYaw.x-vP.z*uYaw.y,vP.y,vP.x*uYaw.y+vP.z*uYaw.x);
+  vec3 s=vec3(vP.x*uSw.x-vP.z*uSw.y,vP.y,vP.x*uSw.y+vP.z*uSw.x);
   float q=pow(abs(s.x)/uTh,2.)+pow(abs(s.z)/uSd.x,2.)+pow(abs(s.y)/uSd.y,2.4);
   float fib=texture2D(uN,vP.zy*vec2(2.6,.25)).g;
   c=mix(c,(amb(N)*.8+.7)*lin(vec3(.95,.84,.60))*(.65+.7*fib),smoothstep(2.1,.95,q)*.8);
@@ -122,6 +122,7 @@ void main(){vec3 V=normalize(uEye-vW),N=normalize(vN),c;float k=vD.z;
    al=mix(lin(vec3(.19,.36,.12)),lin(vec3(.34,.50,.17)),n.r);al=mix(al,lin(vec3(.50,.34,.20)),yg*.7);al*=.88+.12*sv;al=mix(al,al*1.7+.02,ve*.6);
    float bk=max(dot(-N,L),0.);c=al*(SUN*(d*.55*s.x+bk*.62*mix(.35,1.,s.x)*vec3(.9,1.15,.35))+amb(N)*.7+.16*uAmb);ro=.3;f0=.045;}
   else if(k>9.5&&k<10.5){c=lin(uC.rgb)*(SUN*d*.5*s.x+amb(N)*.8+.2*uAmb);f0=0.;}
+  else if(k>11.5){vec4 f=texture2D(uN,vP.zy*vec2(1.6,.2)),g=texture2D(uN,vP.zy*vec2(6.,.5));al=mix(lin(vec3(.86,.68,.38)),lin(vec3(.97,.90,.70)),smoothstep(.3,.7,f.g*.7+g.r*.3));N=normalize(N+vec3(0.,0.,g.b-.5)*.5);c=al*(SUN*max(dot(N,L),0.)*s.x*.6+amb(N)*.7+.18);ro=.3;f0=.03;}
   else if(k>10.5){vec4 n=texture2D(uN,vec2(vD.x,vP.x*.35)),m=texture2D(uN,vP.xy*vec2(.9,2.6));al=mix(lin(vec3(.24,.18,.13)),lin(vec3(.50,.43,.35)),n.r*.6+m.g*.5);N=normalize(N+vec3(m.b-.5,m.a-.5,n.b-.5)*.9);d=max(dot(N,L),0.);c=al*(SUN*d*s.x*.7+amb(N)*.75+.18*uAmb);f0=0.;}
   else if(k<6.5){float g=texture2D(uN,vec2(vP.x*4.+vP.y*3.,vP.z*.4)).r;al=mix(lin(vec3(.30,.17,.10)),lin(vec3(.50,.30,.18)),smoothstep(.3,.7,g));c=al*(SUN*d*.6+amb(N)*.8+.35);ro=.25;}
   else{vec4 w=texture2D(uWD,(vW.xz+vec2(0.,vW.y*(1.-N.y)))/4.3+.5);al=w.rgb*w.rgb;N=normalize(N+vec3(w.a-.5,0.,0.)*.12);R=reflect(-V,N);
@@ -187,6 +188,18 @@ function orchard() {
   for (let i = 0; i < 46; i++) dot(r() * W, r() * H * .75, 2 + r() * 6, ['#fbfbe0', '#fff7cf', '#e9f2b8'][i % 3], '77');
   return c;
 }
+// 昼の市場。しま模様の日よけと、並んだ果物の色
+function street() {
+  const c = document.createElement('canvas'), W = c.width = 128, H = c.height = 128, x = c.getContext('2d'); let s = 17; const r = () => (s = s * 16807 % 2147483647) / 2147483647;
+  const g = x.createLinearGradient(0, 0, 0, 80); g.addColorStop(0, '#fff4d8'); g.addColorStop(.6, '#f3dfb4'); g.addColorStop(1, '#c9a878'); x.fillStyle = g; x.fillRect(0, 0, W, H);
+  const dot = (X, Y, R, col, a) => { const q = x.createRadialGradient(X, Y, 0, X, Y, R); q.addColorStop(0, col + a); q.addColorStop(.75, col + a); q.addColorStop(1, col + '00'); x.fillStyle = q; x.fillRect(X - R, Y - R, 2 * R, 2 * R); };
+  for (let i = 0; i < 26; i++) dot(r() * W, 20 + r() * 26, 5 + r() * 9, ['#8fae62', '#b9cf86', '#6f9450'][i % 3], '88');
+  for (const [X, w, col] of [[4, 26, '#4f9a94'], [40, 22, '#e2b04a'], [70, 26, '#d9785a'], [104, 24, '#6d9bb8']]) { x.fillStyle = col; x.globalAlpha = .75; x.fillRect(X, 34, w, 7); x.globalAlpha = .35; x.fillRect(X + 1, 41, w - 2, 20); x.globalAlpha = 1; }
+  for (let i = 0; i < 90; i++) dot(r() * W, 60 + r() * 12, 2 + r() * 2.6, ['#f2a71e', '#e8752a', '#f6c945', '#8fae46', '#d5432c'][i % 5], 'dd');
+  for (let i = 0; i < 18; i++) dot(r() * W, 14 + r() * 40, 2 + r() * 4, '#fffbe6', '88');
+  for (let i = 0; i < 16; i++) { x.fillStyle = i % 2 ? '#fff6e2' : '#f0a02a'; x.fillRect(i * 8, 0, 8, 15); x.beginPath(); x.arc(i * 8 + 4, 15, 4, 0, 7); x.fill(); }
+  return c;
+}
 export function setup(cv, phone) {
   const o = { antialias: true, alpha: false, powerPreference: 'high-performance', preserveDrawingBuffer: /[?&]shot/.test(location.search) };
   const gl = cv.getContext('webgl', o); if (!gl) return null;
@@ -205,6 +218,7 @@ export function setup(cv, phone) {
   const an = gl.getExtension('EXT_texture_filter_anisotropic'); if (an) { gl.activeTexture(gl.TEXTURE0); gl.texParameterf(gl.TEXTURE_2D, an.TEXTURE_MAX_ANISOTROPY_EXT, phone ? 2 : 8); }
   tex(1, gl.CLAMP_TO_EDGE, gl.LINEAR, gl.LINEAR, () => { gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, backdrop()); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); });
   tex(6, gl.CLAMP_TO_EDGE, gl.LINEAR, gl.LINEAR, () => { gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, orchard()); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); });
+  tex(7, gl.CLAMP_TO_EDGE, gl.LINEAR, gl.LINEAR, () => { gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, street()); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); });
   // 影の地図。使えない端末では影なしで動かす
   let shadow = null;
   if (gl.getExtension('WEBGL_depth_texture')) {
