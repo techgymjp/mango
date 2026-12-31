@@ -27,6 +27,10 @@
 - 手元で作る：`npm ci` → `node build.mjs` → `npm run android:sync` → `npm run android:open`
 - アプリだけの機能（共有、戻るボタン）：`src/native.js`、`src/main.js`。ストアの素材と掲載文：`docs/store/`
 
+### 「落ちました」の知らせ（アプリだけ）
+
+「自分の木」の画面で「落ちたら、知らせる」を押した人にだけ届く（最初はオフ。許可もその時に初めて求める）。端末の中で予約するだけで、サーバーは使わない。夜10時から朝7時に落ちた実は、朝7時に知らせる（`src/config.js` の `tell`）。正確なアラームの権限は使わないので、少し遅れて届くことがある。`src/tell.js`。
+
 ### 広告（アプリだけ。Web 版には出ない）
 
 | 種類 | 出す場面 |
@@ -35,7 +39,7 @@
 | 全画面 | 遊び始める時、題名にもどる時（遊び方、ポーズ、結果から）、ポーズからの再開、もう一度・次の実へ |
 | リワード | 皮が破れた時、破れる前に戻す（1玉1回。`src/config.js` の `ads`。屋台では出さない） |
 
-広告ユニット ID は `src/ads.js`、アプリ ID は `android/app/src/main/res/values/strings.xml`。**本番の ID はまだ入っていない**。空の種類は、本番のビルドでは出ない。本番の広告を自分で押さないこと。
+広告ユニット ID は `src/ads.js`、アプリ ID は `android/app/src/main/res/values/strings.xml`。ID を空にした種類は、本番のビルドでは出ない。本番の広告を自分で押さないこと。
 
 ゲーム本体は、外部ライブラリも、画像や音の素材も使っていない（質感、影、効果音、BGM はすべて `src/gl.js` と `src/audio.js` で計算している）。題名の書体は Mochiy Pop One（SIL OFL 1.1、`assets/title-font-LICENSE.txt`）。
 

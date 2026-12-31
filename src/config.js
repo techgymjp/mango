@@ -60,5 +60,6 @@ export const C = {
   soft: { cut: 1.4, follow: 0.6, tooFast: 4.6, chips: 7, stiff: 0.6 },
   // アプリの広告：皮が破れてから案内を出すまでと、消すまで（秒）。1玉で戻せる回数
   ads: { wait: 2.5, hide: 11, redo: 1 },
+  tell: { quiet: [22, 7] },   // アプリの知らせ：この時刻（夜から朝）に落ちた実は、朝になってから知らせる
   render: { phoneRatio: 1.5, pcRatio: 2, minRatio: 0.9 }
 };

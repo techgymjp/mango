@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8" ?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <application
         android:allowBackup="true"
         android:icon="@mipmap/ic_launcher"
@@ -40,6 +41,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- 刃が種に当たった手ごたえなどの振動 -->
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- 「落ちました」の知らせは、分単位の正確さがいらない。通知プラグインが求める「正確なアラーム」の権限は外す -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" tools:node="remove" />
 
     <!-- 画面は縦向きに固定しているが、縦・横どちらの画面も必須ではない
          （縦向きに対応しない端末でも Google Play で配信対象から外れないようにする） -->

@@ -8,6 +8,7 @@ import { Core } from './seed.js';
 import { daily, today } from './daily.js';
 import { NATIVE, plugin, APP, shareSheet } from './native.js';
 import { ads } from './ads.js';
+import { tell } from './tell.js';
 import * as au from './audio.js';
 import { names, text, pick, RTL, LANGS } from './i18n.js';
 
@@ -109,7 +110,7 @@ function hint(s) { if (lang === 'ja') s = s.replace(/。(?=.)/g, '。\n'); if ($
 let ghostAt = 0;
 function ui() { draft(); clear(); }
 function draft() {
-  dirty = 3; root.dataset.st = st; banner(); $('mend').hidden = true; $('title').hidden = st !== 'title'; $('dots').hidden = !!shop; $('clock').hidden = $('orders').hidden = !shop || st === 'result'; $('dots').style.visibility = st === 'tree' || st === 'view' || st === 'gnaw' ? 'hidden' : ''; $('toTree').classList.toggle('has', tree.waiting() > 0); $('hud').hidden = st === 'title'; $('result').hidden = st !== 'result'; ghostAt = time + (count < 2 ? .5 : 6);
+  dirty = 3; root.dataset.st = st; banner(); $('mend').hidden = true; $('tell').hidden = !tell.can || st !== 'tree'; $('tell').textContent = tell.on ? t.tellon : t.tell; $('tell').setAttribute('aria-pressed', tell.on); $('title').hidden = st !== 'title'; $('dots').hidden = !!shop; $('clock').hidden = $('orders').hidden = !shop || st === 'result'; $('dots').style.visibility = st === 'tree' || st === 'view' || st === 'gnaw' ? 'hidden' : ''; $('toTree').classList.toggle('has', tree.waiting() > 0); $('hud').hidden = st === 'title'; $('result').hidden = st !== 'result'; ghostAt = time + (count < 2 ? .5 : 6);
   const k = stage(); [...$('dots').children].forEach((d, i) => d.className = i < k ? 'ok' : i === k ? 'on' : '');
   const asis = !shop && !lines.length;
   $('open').hidden = !(st === 'score' && (lines.length >= C.score.minLines || asis)); $('open').className = asis ? 'soft' : 'big'; $('open').textContent = asis ? t.asis : shop && shop.q[0] === 'dice' ? t.dice : t.open;
@@ -509,6 +510,10 @@ function back() {
 if (NATIVE) {
   root.classList.add('app'); $('about').hidden = false; $('ver').textContent = APP.version; plugin('App')?.addListener('backButton', back);
   ads.start.then(() => { $('adset').hidden = !ads.privacy; }); $('adset').onclick = () => ads.options();
+  tell.load(store).then(() => { if (st === 'tree') ui(); }); tell.clear();
+  $('tell').onclick = async () => { au.play('tap', 1); if (!await tell.toggle()) pop(t.tellno); if (st === 'tree') ui(); };
+  // 知らせから開いた時は、木へ。切っている途中なら、そのまま続ける
+  tell.onTap(() => { if (paused || gated || playing() || st === 'tree') return; document.querySelectorAll('.sheet').forEach(s => s.hidden = true); shutMarket(); shutAlbum(); fade(toTree); });
 }
 $('toDay').onclick = () => { au.unlock(); au.play('tap', 1); gate(() => fade(startDay)); };
 $('toStall').onclick = () => { au.unlock(); au.play('tap', 1); gate(() => fade(startShop)); };
@@ -546,7 +551,7 @@ $('share').onclick = async () => {
 };
 $('lang').innerHTML = names.map(([l, n]) => `<option value="${l}">${n}</option>`).join('');
 $('lang').onchange = e => { store.set('lang', e.target.value); setLang(e.target.value); };
-document.addEventListener('visibilitychange', () => { if (NATIVE && document.hidden && !ads.showing) pause(); au.pause(document.hidden || paused || ads.showing); last = performance.now(); });
+document.addEventListener('visibilitychange', () => { if (NATIVE) document.hidden ? tell.book(tree.f, t.fallen, t.tree) : tell.clear(); if (NATIVE && document.hidden && !ads.showing) pause(); au.pause(document.hidden || paused || ads.showing); last = performance.now(); });
 addEventListener('resize', () => { size(); if (st === 'title') view = wide(VIEW.title); else if (st === 'bloom' || st === 'result') view = wide(fit(VIEW.result)); clear(); });
 
 // 言語別のページではその言語。最初のページでは、前に選んだ言語か端末の言語

@@ -3,8 +3,8 @@ import { NATIVE, plugin, APP } from './native.js';
 const UNITS = {
   // Google 公式のテスト用広告ユニット
   test: { banner: 'ca-app-pub-3940256099942544/9214589741', inter: 'ca-app-pub-3940256099942544/1033173712', reward: 'ca-app-pub-3940256099942544/5224354917' },
-  // 本番の広告ユニット。AdMob で作ったら、ここに入れる。空の種類は、本番では出さない
-  production: { banner: '', inter: '', reward: '' }
+  // 本番の広告ユニット。空にした種類は、本番では出ない
+  production: { banner: 'ca-app-pub-6411535997477460/3748579134', inter: 'ca-app-pub-6411535997477460/7496252456', reward: 'ca-app-pub-6411535997477460/8861305012' }
 };
 const RETRY = 20000, Ad = plugin('AdMob'), testing = APP.ads !== 'production', ids = UNITS[testing ? 'test' : 'production'];
 const on = NATIVE && !!Ad && Object.values(ids).some(Boolean);
