@@ -6,6 +6,8 @@ import { tree } from './tree.js';
 import { album } from './album.js';
 import { Core } from './seed.js';
 import { daily, today } from './daily.js';
+import { NATIVE, plugin, APP, shareSheet } from './native.js';
+import { ads } from './ads.js';
 import * as au from './audio.js';
 import { names, text, pick, RTL, LANGS } from './i18n.js';
 
@@ -23,9 +25,9 @@ function setLang(l) {
   lang = l; t = text(l); root.lang = l; root.dir = RTL.includes(l) ? 'rtl' : 'ltr'; if (l !== page) document.title = l === 'ja' ? 'マンゴー：花咲きカットの果物切りゲーム' : t.name;
   document.querySelectorAll('[data-t]').forEach(e => e.textContent = t[e.dataset.t]);
   document.querySelectorAll('[data-l]').forEach(e => e.setAttribute('aria-label', t[e.dataset.l]));
-  $('start').textContent = ready ? t.start : t.load; $('lang').value = l;
+  $('start').textContent = ready ? t.start : t.load; $('lang').value = l; $('policy').href = l === 'ja' ? 'https://techgym.jp/privacy-policy/' : 'https://techgym.jp/privacy-policy-en/';
 }
-const shareUrl = () => new URL(pathOf(lang), location.href.split(/[?#]/)[0]).href;
+const shareUrl = () => NATIVE ? 'https://techgymjp.github.io/mango/' + pathOf(lang).slice(2) : new URL(pathOf(lang), location.href.split(/[?#]/)[0]).href;   // アプリからは、Web 版の場所を知らせる
 
 // ---- 描画の準備
 const G = setup(cv, PHONE); let ready = false;
@@ -88,9 +90,10 @@ const faceY = () => TB + cheek.H0 + .02;
 const none = () => new Float32Array(N).fill(9), noneL = () => new Float32Array(N).fill(-9);
 
 let from = -1;                                     // 切っている実が、木の何番目か。市場の実は -1
+let redo = 0, before = null, tornAt = -99;           // 破れる前に戻した回数と、最後の線を引く前の様子
 let day = null, fil = null, core2 = null, gnawed = false;
 function newFruit(i = -1, k = 'apple', d = null) {
-  day = d; fil = null; core2 = null; gnawed = false;
+  day = d; fil = null; core2 = null; gnawed = false; redo = 0; before = null; tornAt = -99;
   kind(k); from = i; au.level('bugs', 0); au.duck(1);
   const s = i >= 0, q = n => V[n] * (s ? C.soft[n] : 1);
   fruit = { soft: s, k, cut: q('cut'), follow: q('follow'), stiff: q('stiff'), tooFast: V.tooFast * (s ? C.soft.tooFast : C.bloom.tooFast), th: count < C.seed.visibleFruits ? .15 : rand(...V.thick), seen: count < C.seed.visibleFruits, g: rand(...V.gram), tw: 0 };
@@ -103,7 +106,7 @@ const stage = () => ({ turn: cutNo || turned ? 1 : 0, fall: 1, lay: 2, score: 2,
 function hint(s) { if (lang === 'ja') s = s.replace(/。(?=.)/g, '。\n'); if ($('hint').textContent !== s) $('hint').textContent = s; $('hint').hidden = !s; }
 let ghostAt = 0;
 function ui() {
-  dirty = 3; $('title').hidden = st !== 'title'; $('dots').hidden = !!shop; $('clock').hidden = $('orders').hidden = !shop || st === 'result'; $('dots').style.visibility = st === 'tree' || st === 'view' || st === 'gnaw' ? 'hidden' : ''; $('toTree').classList.toggle('has', tree.waiting() > 0); $('hud').hidden = st === 'title'; $('result').hidden = st !== 'result'; ghostAt = time + (count < 2 ? .5 : 6);
+  dirty = 3; banner(); $('mend').hidden = true; $('title').hidden = st !== 'title'; $('dots').hidden = !!shop; $('clock').hidden = $('orders').hidden = !shop || st === 'result'; $('dots').style.visibility = st === 'tree' || st === 'view' || st === 'gnaw' ? 'hidden' : ''; $('toTree').classList.toggle('has', tree.waiting() > 0); $('hud').hidden = st === 'title'; $('result').hidden = st !== 'result'; ghostAt = time + (count < 2 ? .5 : 6);
   const k = stage(); [...$('dots').children].forEach((d, i) => d.className = i < k ? 'ok' : i === k ? 'on' : '');
   const asis = !shop && !lines.length;
   $('open').hidden = !(st === 'score' && (lines.length >= C.score.minLines || asis)); $('open').className = asis ? 'soft' : 'big'; $('open').textContent = asis ? t.asis : shop && shop.q[0] === 'dice' ? t.dice : t.open;
@@ -158,7 +161,7 @@ function doScore(dt) {
   if (s.on && inn) {
     const slow = clamp((Math.log(S.fast) - Math.log(Math.max(.02, s.v))) / (Math.log(S.fast) - Math.log(S.slow)), 0, 2.2), goal = Math.min(1.12, S.shallow + (S.deep - S.shallow) * (slow + (shop ? C.stall.depth : 0)));
     s.d += (goal - s.d) * (1 - Math.exp(-dt / (S.follow * fruit.follow * (goal > .9 ? 2.6 : 1)))); s.max = Math.max(s.max, s.d);
-    if (s.d >= S.tear) { torn = true; au.play('tear', 1); buzz([20, 30, 40]); pop(t.tear); s.pts.push([ptr.wx, ptr.wy, .97]); endStroke(); ptr.mode = ''; ui(); if (shop) dice(); return; }
+    if (s.d >= S.tear) { torn = true; tornAt = time; au.play('tear', 1); buzz([20, 30, 40]); pop(t.tear); s.pts.push([ptr.wx, ptr.wy, .97]); endStroke(); ptr.mode = ''; ui(); if (shop) dice(); return; }
   }
   if (d > .02) for (const [x, y, i] of way) s.pts.push([x, y, i ? s.d : 0]); else p[2] = inn ? s.d : p[2];
   au.level('cut', inn ? Math.min(.45, s.v * .14) : 0, .7 + s.v * .08); au.level('glow', inn && s.d > S.glow ? (s.d - S.glow) * .9 : 0, 1 + Math.max(0, s.d - S.glow) * 1.4);
@@ -214,7 +217,7 @@ function finish() {
   $('sweet').textContent = fruit.soft ? t.sweet : ''; $('next').textContent = from >= 0 ? t.back : day ? t.again : t.next; if (from >= 0) tree.take(from);
   if (!torn && !fil) album.add(cheek, from >= 0, fruit.k);
   res.say = day ? t.sayd.replace('{d}', utcDay()).replace('{p}', p) : t.say.replace('{p}', p); res.big = p + '%'; $('gnaw').hidden = g < 1;
-  st = 'result'; $('got').textContent = t.got.replace('{p}', p); $('left').textContent = g > 0 ? t.left.replace('{g}', g) : t.near; $('laugh').textContent = p < 70 ? t.laugh : ''; $('best').textContent = day ? t.dayb.replace('{p}', dayBest) + ' · ' + t['v_' + fruit.k] : t['v_' + fruit.k] + ' ' + t.best.replace('{p}', best); shownAt = time; ui();
+  st = 'result'; $('got').textContent = t.got.replace('{p}', p); $('left').textContent = g > 0 ? t.left.replace('{g}', g) : t.near; $('laugh').textContent = p < 70 ? t.laugh : ''; if (redo) { const s = t.redone.replace('{n}', redo); res.say += ' (' + s + ')'; $('laugh').textContent += ($('laugh').textContent ? '\n' : '') + s; } $('best').textContent = day ? t.dayb.replace('{p}', dayBest) + ' · ' + t['v_' + fruit.k] : t['v_' + fruit.k] + ' ' + t.best.replace('{p}', best); shownAt = time; ui();
 }
 let shownAt = 0;
 const utcDay = () => new Date((day ? day.d : today()) * 864e5).toLocaleDateString(lang, { timeZone: 'UTC', month: 'long', day: 'numeric' });
@@ -276,7 +279,7 @@ cv.addEventListener('pointerdown', e => {
   track(e); ptr.x0 = ptr.x; ptr.y0 = ptr.y; ptr.wy0 = ptr.wy; ptr.wx0 = ptr.wx; ptr.mode = ''; ghostAt = time + 7;
   if (st === 'tree') { ptr.fi = tree.hit(toPx, ptr.x, ptr.y); ptr.mode = ptr.fi >= 0 ? 'fruit' : ''; }
   if (st === 'turn') { if (cut) { cut.off = cut.kx - cut.sd * ptr.wx; cut.offy = 0; ptr.mode = 'cut'; } else ptr.mode = 'wait'; }
-  else if (st === 'score' && cam.p > 1.3) { stroke = { pts: [[ptr.wx, ptr.wy, cheek.inside(ptr.wx, ptr.wy) ? .2 : 0]], v: 3, d: .3, max: 0, rest: 0, on: false }; ptr.mode = 'score'; }
+  else if (st === 'score' && cam.p > 1.3) { if (!torn) before = lines.map(l => ({ ...l })); stroke = { pts: [[ptr.wx, ptr.wy, cheek.inside(ptr.wx, ptr.wy) ? .2 : 0]], v: 3, d: .3, max: 0, rest: 0, on: false }; ptr.mode = 'score'; }
   else if (st === 'push') { push = { y: ptr.y, b: cheek.b / .82, last: cheek.b / .82, v: 0 }; ptr.mode = 'push'; }
   else if (st === 'result' || st === 'view') ptr.mode = 'look';
   else if (st === 'gnaw' && !gnawed) { ptr.mode = 'gnaw'; doBite(true); }
@@ -310,7 +313,7 @@ function treeUp(e) {
   const i = ptr.fi, o = tree.f[i], tap = Math.hypot(ptr.x - ptr.x0, ptr.y - ptr.y0) < 12; if (!o || st !== 'tree') return;
   if (!o.net) { if (o.up > .6 && e.type === 'pointerup') { tree.cover(i); au.play('su', .6, .8); buzz(10); ui(); } else o.up = 0; return; }
   if (!tap) return;
-  if (tree.fallen(o)) { au.play('tap', 1); fade(() => { newFruit(i); cam = { ...view }; }); }
+  if (tree.fallen(o)) { au.play('tap', 1); gate(() => fade(() => { newFruit(i); cam = { ...view }; })); }
   // まだ付いている実に触れると、香りだけ分かる
   else { o.v += .5; const r = tree.ripe(o); pop(r < .4 ? t.smell1 : r < .8 ? t.smell2 : t.smell3); }
 }
@@ -322,7 +325,7 @@ function toTree() { shop = day = fil = null; kind('apple'); st = 'tree'; view = 
 let shelf = false; const queue = new Set(); let watch;
 const dateOf = e => new Date(e.t).toLocaleDateString(lang, { year: 'numeric', month: 'long', day: 'numeric' });
 function openAlbum(keep) {
-  shelf = true; $('album').hidden = false; if (keep) return; queue.clear(); watch?.disconnect();
+  shelf = true; banner(); $('album').hidden = false; if (keep) return; queue.clear(); watch?.disconnect();
   $('none').hidden = album.a.length > 0; $('grid').textContent = ''; $('album').scrollTop = 0;
   watch = new IntersectionObserver(l => l.forEach(x => { const b = x.target; if (!b.done) x.isIntersecting ? queue.add(b) : queue.delete(b); }), { root: $('album'), rootMargin: '200px' });
   for (const e of [...album.a].reverse()) { const b = document.createElement('button'), c = document.createElement('canvas'); c.width = c.height = 260; const s = document.createElement('small'); s.textContent = t['v_' + album.kind(e)] + (e.w ? ' · ' + t.tree : ''); b.append(c, dateOf(e), s); b.e = e; b.cv = c; b.onclick = () => look(e); $('grid').append(b); watch.observe(b); }
@@ -332,7 +335,7 @@ function openAlbum(keep) {
 const region = l => { try { const d = new Intl.DisplayNames([lang], { type: 'region' }); return l.map(c => d.of(c)).join(' · '); } catch { return ''; } };
 const pics = {};
 function openMarket() {
-  shelf = true; queue.clear(); au.quiet(); au.duck(1); $('market').hidden = false; $('market').scrollTop = 0; $('stall').textContent = '';
+  shelf = true; banner(); queue.clear(); au.quiet(); au.duck(1); $('market').hidden = false; $('market').scrollTop = 0; $('stall').textContent = '';
   for (const k of KINDS) {
     const b = document.createElement('button'), add = (n, s) => { const e = document.createElement(n); e.textContent = s; b.append(e); };
     let c = pics[k]; if (!c) { c = pics[k] = document.createElement('canvas'); c.width = c.height = 260; } b.append(c); if (!c.done) queue.add({ kind: k, cv: c });
@@ -369,6 +372,7 @@ function update(dt) {
   if (st === 'fall' && falls[falls.length - 1].t >= .9) { if (cutNo < 2) { st = 'turn'; ui(); } else { busy = true; cy = Math.min(1, cy + dt * pace() / .9); if (cy >= 1) lay(); } }
   if (st === 'lay') { busy = true; cheek.k = Math.min(1, cheek.k + dt * pace() / .75); core += dt * 2 * pace(); if (cheek.k >= 1) { st = 'score'; ui(); } }
   if (st === 'score' && ptr.mode === 'score') doScore(dt);
+  if (ads.on) $('mend').hidden = !(st === 'score' && torn && !shop && redo < C.ads.redo && before && ptr.id === null && time - tornAt > C.ads.wait && time - tornAt < C.ads.hide && ads.canReward);
   if (st === 'push' || st === 'bloom' || st === 'result') dish = Math.min(1, dish + dt * pace() / .5);
   if (st === 'push') { busy = true; doPush(dt); }
   if (st === 'bloom' || st === 'result') {
@@ -457,7 +461,7 @@ const ease = k => k * k * (3 - 2 * k), dishX = () => 5 * (1 - ease(dish)) ** 2;
 
 let tick = false, last = 0, slow = 0, seen = 0, frames = 0;
 function frame(now) {
-  requestAnimationFrame(frame); const raw = now - last; last = now; if (document.hidden) return; if (shelf) return thumb();
+  requestAnimationFrame(frame); const raw = now - last; last = now; if (document.hidden) return; if (paused) { if (!(still++ % 15)) draw(); return; } if (shelf) return thumb();
   const dt = clamp(raw / 1000, .001, .04), busy = (tickShop(Math.min(.25, raw / 1000)), update(dt)), moving = camera(dt);
   const skip = PHONE && (st === 'title' || st === 'tree' && ptr.id === null && !tree.f.some(o => o.vy)) && (tick = !tick);        // 題名の画面は半分のコマ数で足りる
   if (!skip && (busy || moving || dirty > 0)) { dirty--; draw(); frames++; if (raw < 100) { slow += (raw - slow) * .05; if (++seen > 50 && slow > 21 && ratio > C.render.minRatio && !/[?&]r=/.test(location.search)) { ratio = Math.max(C.render.minRatio, ratio * .8); seen = 0; slow = 16; size(); } else if (seen > 120 && slow > 26 && G.shadow) { G.shadow = null; seen = 0; } } }
@@ -471,21 +475,43 @@ function toTitle() {
   for (const x of [-.56, -.28, 0, .28, .56]) cheek.lines.push(makeLine([[x + w(), -1.2], [x + w() * 2, 0], [x + w(), 1.2]], .92)); for (const y of [-.78, -.5, -.24, .04, .3, .57, .84]) cheek.lines.push(makeLine([[-1, y + w()], [0, y + w() * 2], [1, y + w()]], .92));
   cheek.build(); cheek.b = cheek.to = 1; cheek.cells.forEach(c => c.b = 1); cheek.pose(); upload(true); dish = 1; falls = []; cut = null; lines = []; push = null; core = 0; au.duck(1); au.level('bugs', 0); cam = { ...view }; ui();
 }
-function next() { au.play('tap', 1); from >= 0 ? fade(toTree) : shop ? fade(startShop) : day ? startDay() : play(); }
-$('toDay').onclick = () => { au.unlock(); au.play('tap', 1); fade(startDay); };
-$('toStall').onclick = () => { au.unlock(); au.play('tap', 1); fade(startShop); };
+function next() { au.play('tap', 1); if (from >= 0) return fade(toTree); gate(() => shop ? fade(startShop) : day ? startDay() : play()); }
+// ---- アプリ：広告とポーズ。Web 版では広告がないので、すぐ先へ進む
+let paused = false, gated = false, still = 0;     // 止まっている間も、ときどき描き直して絵が消えないようにする
+const banner = () => ads.banner(paused || !shelf && (st === 'title' || st === 'result'));
+function gate(f) { if (!ads.on) return f(); if (gated) return; gated = true; ads.inter().then(() => { gated = false; last = performance.now(); f(); }); }
+ads.onSound(v => au.pause(!v || paused || document.hidden));
+const playing = () => !shelf && ['turn', 'fall', 'lay', 'score', 'push', 'bloom'].includes(st);
+function pause() { if (paused || fading || gated || !playing()) return; if (ptr.id !== null) lose({ pointerId: ptr.id, type: 'pointercancel' }); paused = true; still = 0; $('rest').hidden = false; au.pause(true); banner(); }
+function unpause(f) { gate(() => { paused = false; $('rest').hidden = true; last = performance.now(); au.pause(false); banner(); f?.(); }); }
+$('resume').onclick = () => unpause(); $('quit').onclick = () => unpause(() => { au.quiet(); toTitle(); });
+$('mend').onclick = async () => {
+  if (gated) return; gated = true; $('mend').hidden = true; const ok = await ads.reward(); gated = false; last = performance.now(); tornAt = -99;
+  if (!ok || st !== 'score' || !torn) return; redo++; torn = false; lines = before; before = null; stroke = null; cheek.lines = lines; cheek.build(); upload(true); au.play('chime', .5); ui();
+};
+function back() {
+  if (gated || fading) return; const s = [...document.querySelectorAll('.sheet:not([hidden])')].pop();
+  if (paused) unpause(); else if (s) s.querySelector('[data-close]').click(); else if (!$('market').hidden) $('leave').click(); else if (!$('album').hidden) $('shut').click();
+  else if (playing()) pause(); else if (st === 'title' || st === 'result') plugin('App').exitApp(); else $('home').click();
+}
+if (NATIVE) {
+  root.classList.add('app'); $('about').hidden = false; $('ver').textContent = APP.version; plugin('App')?.addListener('backButton', back);
+  ads.start.then(() => { $('adset').hidden = !ads.privacy; }); $('adset').onclick = () => ads.options();
+}
+$('toDay').onclick = () => { au.unlock(); au.play('tap', 1); gate(() => fade(startDay)); };
+$('toStall').onclick = () => { au.unlock(); au.play('tap', 1); gate(() => fade(startShop)); };
 $('gnaw').onclick = () => { au.play('tap', 1); fade(toGnaw); };
 $('toTree').onclick = () => { au.unlock(); au.play('tap', 1); fade(toTree); };
-$('start').onclick = () => { au.unlock(); au.play('tap', 1); play(); };
+$('start').onclick = () => { au.unlock(); au.play('tap', 1); gate(play); };
 $('leave').onclick = () => { au.play('tap', 1); shutMarket(); toTitle(); };
 $('next').onclick = next; $('open').onclick = openUp; $('toAlbum').onclick = () => { au.unlock(); au.play('tap', 1); openAlbum(); };
 $('shut').onclick = () => { au.play('tap', 1); shutAlbum(); toTitle(); };
-$('home').onclick = () => { if (st === 'gnaw') { au.play('tap', 1); endGnaw(); return; } if (st === 'view') { au.play('tap', 1); openAlbum(true); return; } au.quiet(); au.play('tap', 1); fade(toTitle); };
+$('home').onclick = () => { if (st === 'gnaw') { au.play('tap', 1); endGnaw(); return; } if (st === 'view') { au.play('tap', 1); openAlbum(true); return; } if (NATIVE && playing()) return pause(); au.quiet(); au.play('tap', 1); st === 'result' ? gate(() => fade(toTitle)) : fade(toTitle); };
 const setMute = m => { root.classList.toggle('off', m); $('snd').setAttribute('aria-pressed', !m); au.mute(m); store.set('mute', m ? 1 : ''); };
 $('snd').onclick = () => setMute(!root.classList.contains('off'));
 $('how').onclick = () => { $('help').hidden = false; $('help').firstElementChild.scrollTop = 0; $('help').querySelector('[data-close]').focus({ preventScroll: true }); };
-document.querySelectorAll('.sheet').forEach(s => s.addEventListener('click', e => { if (e.target === s || e.target.closest('[data-close]')) s.hidden = true; }));
-addEventListener('keydown', e => { if (e.key === 'Escape') document.querySelectorAll('.sheet').forEach(s => s.hidden = true); });
+document.querySelectorAll('.sheet').forEach(s => s.addEventListener('click', e => { if (s.id !== 'rest' && (e.target === s || e.target.closest('[data-close]'))) { s.hidden = true; if (s.id === 'help') gate(() => { }); } }));
+addEventListener('keydown', e => { if (e.key === 'Escape') document.querySelectorAll('.sheet:not(#rest)').forEach(s => s.hidden = true); });
 $('pc').hidden = !matchMedia('(hover:hover) and (pointer:fine)').matches;
 // 咲いた花の写真を1枚作る。画面の部品は写らない
 async function photo() {
@@ -499,7 +525,7 @@ async function photo() {
 }
 $('save').onclick = async () => { const a = document.createElement('a'); a.href = URL.createObjectURL(await photo()); a.download = 'mango.jpg'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 9e3); };
 $('share').onclick = async () => {
-  const url = shareUrl(), msg = res.say + ' #techgym';
+  const url = shareUrl(), msg = res.say + ' #techgym'; if (NATIVE) return shareSheet(msg, url, await photo());
   if (PHONE && navigator.share) { try { const f = [await photo()]; await navigator.share(navigator.canShare?.({ files: f }) ? { text: msg + '\n' + url, files: f } : { text: msg, url }); return; } catch (e) { if (e.name === 'AbortError') return; } }
   const m = encodeURIComponent(msg), w = encodeURIComponent(url), both = encodeURIComponent(msg + '\n' + url);
   $('via').innerHTML = [['X', `https://twitter.com/intent/tweet?text=${m}&url=${w}`], ['LINE', `https://line.me/R/share?text=${both}`], ['WhatsApp', `https://wa.me/?text=${both}`], ['Facebook', `https://www.facebook.com/sharer/sharer.php?u=${w}`]].map(([n, h]) => `<a href="${h}" target="_blank" rel="noopener">${n}</a>`).join('') + '<button id="copy" style="grid-column:1/-1"></button>';
@@ -508,11 +534,11 @@ $('share').onclick = async () => {
 };
 $('lang').innerHTML = names.map(([l, n]) => `<option value="${l}">${n}</option>`).join('');
 $('lang').onchange = e => { store.set('lang', e.target.value); setLang(e.target.value); };
-document.addEventListener('visibilitychange', () => { au.pause(document.hidden); last = performance.now(); });
+document.addEventListener('visibilitychange', () => { if (NATIVE && document.hidden && !ads.showing) pause(); au.pause(document.hidden || paused || ads.showing); last = performance.now(); });
 addEventListener('resize', size);
 
 // 言語別のページではその言語。最初のページでは、前に選んだ言語か端末の言語
 setLang(page !== 'ja' ? page : LANGS.includes(store.get('lang')) ? store.get('lang') : pick(navigator.languages));
 setMute(!!store.get('mute')); size(); if (SHOT) root.classList.add('shot'); toTitle(); requestAnimationFrame(frame);
 au.loadSounds(p => { $('start').textContent = `${t.load} ${Math.round(p * 100)}%`; }).catch(() => { }).then(() => { ready = true; $('start').disabled = false; $('start').textContent = t.start; });
-if (/[?&]debug/.test(location.search)) window.__m = { photo, daily, get shop() { return shop; }, get core2() { return core2; }, G, tree, album, toPx, bench(n) { const p = new Uint8Array(4), t = performance.now(); for (let i = 0; i < n; i++) { draw(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, p); } return (performance.now() - t) / n; }, get s() { return { st, yaw, cut, lines, cheek, torn, fruit, res, frames, ratio, slow, cam }; }, set(f) { f({ setYaw: v => yaw = v, setCount: v => count = v, newFruit }); }, seed: (y, sd) => seedX(y, yaw, sd, fruit.th, fruit.tw), px: (x, y, z) => { const w = VP[3] * x + VP[7] * y + VP[11] * z + VP[15]; return [((VP[0] * x + VP[4] * y + VP[8] * z + VP[12]) / w + 1) / 2 * vw, (1 - (VP[1] * x + VP[5] * y + VP[9] * z + VP[13]) / w) / 2 * vh]; }, faceY, view: v => { Object.assign(VIEW.title, v); } };
+/* @web-only */ if (/[?&]debug/.test(location.search)) window.__m = { photo, daily, get shop() { return shop; }, get core2() { return core2; }, G, tree, album, toPx, bench(n) { const p = new Uint8Array(4), t = performance.now(); for (let i = 0; i < n; i++) { draw(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, p); } return (performance.now() - t) / n; }, get s() { return { st, yaw, cut, lines, cheek, torn, fruit, res, frames, ratio, slow, cam }; }, set(f) { f({ setYaw: v => yaw = v, setCount: v => count = v, newFruit }); }, seed: (y, sd) => seedX(y, yaw, sd, fruit.th, fruit.tw), px: (x, y, z) => { const w = VP[3] * x + VP[7] * y + VP[11] * z + VP[15]; return [((VP[0] * x + VP[4] * y + VP[8] * z + VP[12]) / w + 1) / 2 * vw, (1 - (VP[1] * x + VP[5] * y + VP[9] * z + VP[13]) / w) / 2 * vh]; }, faceY, view: v => { Object.assign(VIEW.title, v); } };

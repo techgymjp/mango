@@ -1,0 +1,8 @@
+{
+  "appId": "jp.techgym.mango",
+  "appName": "マンゴー",
+  "webDir": "www",
+  "android": {
+    "backgroundColor": "#b9dfdc"
+  }
+}

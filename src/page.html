@@ -36,12 +36,14 @@
 <div class="row"><button class="soft" id="toDay" data-t="day">{{day}}</button><button class="soft" id="toStall" data-t="stall">{{stall}}</button></div>
 <div class="row"><button class="soft" id="toTree" data-t="tree">{{tree}}</button><button class="soft" id="toAlbum" data-t="album">{{album}}</button></div>
 <div class="row"><button class="soft" id="how" data-t="how">{{how}}</button><select class="soft" id="lang" aria-label="Language"></select></div>
+<p id="about" hidden><a id="policy" target="_blank" rel="noopener" data-t="privacy"></a><button id="adset" data-t="adset" hidden></button><span id="ver" dir="ltr"></span></p>
 </div>
 </main>
 <div id="hud" hidden>
 <div class="bar"><button class="icon" id="home" data-l="home"><svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></svg></button><b id="clock" hidden></b><div id="dots"><i></i><i></i><i></i><i></i></div><button class="icon" id="snd" data-l="sound"><svg viewBox="0 0 24 24"><path d="M4 9.500v5h4l5 4v-13l-5 4z"/><path class="wave" d="M16.500 9a4 4 0 010 6M19 6.500a8 8 0 010 11"/><path class="cross" d="M17 9.500l5 5m0-5l-5 5"/></svg></button></div>
 <div id="orders" hidden></div>
 <p id="hint" aria-live="polite"></p>
+<button class="soft" id="mend" data-t="mend" hidden></button>
 <button class="big" id="open" data-t="open" hidden></button>
 </div>
 <div id="fade"></div><div id="ghost"></div><div id="pop"></div>
@@ -59,6 +61,7 @@
 <p id="pc" data-t="pc" hidden></p><p data-t="g1"></p><p data-t="g2"></p><p data-t="g3"></p><p data-t="g4"></p><p data-t="g5"></p><p class="note"><span data-t="n1"></span> <span data-t="n2"></span></p>
 <button class="big" data-close data-t="close"></button>
 </div></div>
+<div class="sheet" id="rest" role="dialog" aria-modal="true" hidden><div><h2 data-t="pause"></h2><button class="big" id="resume" data-t="resume"></button><button class="soft" id="quit" data-t="home"></button></div></div>
 <div class="sheet" id="sharer" role="dialog" aria-modal="true" hidden><div><h2 data-t="share"></h2><div id="via"></div><button class="soft" id="save" data-t="photo"></button><button class="soft" data-close data-t="close"></button></div></div>
 <script type="module" src="{{root}}src/main.js?v={{v}}"></script>
 </body>

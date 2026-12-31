@@ -13,4 +13,32 @@
 - ページの作り直し：`node build.mjs`（`src/page.html`、文言、JS、CSS を変えたら実行する）
 - 手元で動かす：`python3 -m http.server` で開く。`?debug` で内部の状態を見られる
 
-外部ライブラリも、画像や音の素材も使っていない（質感、影、効果音、BGM はすべて `src/gl.js` と `src/audio.js` で計算している）。題名の書体は Mochiy Pop One（SIL OFL 1.1、`assets/title-font-LICENSE.txt`）。
+## Android アプリ
+
+[Capacitor](https://capacitorjs.com/) で、ゲームのファイルをアプリの中に入れている（オフラインで遊べる）。パッケージ名は `jp.techgym.mango`。構成は techgymjp/jet-fighter の `docs/ANDROID_PORTING.md` と同じ。
+
+- 動作確認用の APK（テスト広告）：https://github.com/techgymjp/mango/releases/tag/android-latest
+- APK を直接：https://github.com/techgymjp/mango/releases/latest/download/mango.apk
+
+<img src="docs/apk-qr.png" alt="リリース画面の QR コード" width="180">
+
+- `main` に push すると `.github/workflows/android.yml` が APK を作り、上のリリースに載せる
+- GitHub Secrets に `ANDROID_KEYSTORE_BASE64`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD` を登録すると、Google Play 用の署名付き AAB（`mango-release-aab`）もできる。鍵とパスワードは、リポジトリに入れない
+- 手元で作る：`npm ci` → `node build.mjs` → `npm run android:sync` → `npm run android:open`
+- アプリだけの機能（共有、戻るボタン）：`src/native.js`、`src/main.js`。ストアの素材と掲載文：`docs/store/`
+
+### 広告（アプリだけ。Web 版には出ない）
+
+| 種類 | 出す場面 |
+| --- | --- |
+| バナー | 題名、遊び方、ポーズ、結果の画面 |
+| 全画面 | 遊び始める時、題名にもどる時（遊び方、ポーズ、結果から）、ポーズからの再開、もう一度・次の実へ |
+| リワード | 皮が破れた時、破れる前に戻す（1玉1回。`src/config.js` の `ads`。屋台では出さない） |
+
+広告ユニット ID は `src/ads.js`、アプリ ID は `android/app/src/main/res/values/strings.xml`。**本番の ID はまだ入っていない**。空の種類は、本番のビルドでは出ない。本番の広告を自分で押さないこと。
+
+ゲーム本体は、外部ライブラリも、画像や音の素材も使っていない（質感、影、効果音、BGM はすべて `src/gl.js` と `src/audio.js` で計算している）。題名の書体は Mochiy Pop One（SIL OFL 1.1、`assets/title-font-LICENSE.txt`）。
+
+## ライセンス
+
+All rights reserved. 著作権はテックジム株式会社に帰属します。無断での複製・改変・再配布、Web サイトやアプリとしての公開を禁止します。ただし、テックジムの受講生が学習目的で複製・改変することは許可します（商用利用は不可。詳しくは `LICENSE`）。
