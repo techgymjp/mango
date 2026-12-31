@@ -1,7 +1,7 @@
 // 切り身。自分で引いた線で分け、裏返すと線のとおりに開く。
 import { C } from './config.js';
 import { skinX, sample, clamp, mix, smooth } from './shape.js';
-const ROWS = [0, .05, .3, .6, .85, 1], S = 9, B = C.bloom;
+const ROWS = [0, .02, .065, .3, .6, .85, 1], LAST = ROWS.length - 1, S = 11, B = C.bloom;
 
 export function makeLine(pts, d) {
   const a = pts[0], z = pts[pts.length - 1], L = Math.hypot(z[0] - a[0], z[1] - a[1]);
@@ -29,6 +29,17 @@ function split(poly, l) {
   for (let k = 1; k < m; k++) { const [x, y] = onLine(l, mix(s0, s1, k / m)); mid.push({ x, y, d: l.d }); }
   const one = poly.slice(i + 1, j + 1), two = [...poly.slice(j + 1), ...poly.slice(0, i + 1)];
   return [[P, ...one, Q, ...mid.slice().reverse()], [Q, ...two, P, ...mid]];
+}
+// 刃の跡の鋭い角を、熟した果肉らしく少し丸める
+function soften(p) {
+  const n = p.length, o = [];
+  p.forEach((q, i) => {
+    const a = p[(i + n - 1) % n], b = p[(i + 1) % n], ax = a.x - q.x, ay = a.y - q.y, bx = b.x - q.x, by = b.y - q.y, la = Math.hypot(ax, ay), lb = Math.hypot(bx, by);
+    if (!q.d || la < .02 || lb < .02 || (ax * bx + ay * by) / (la * lb) < -.8) { if (la > .006) o.push(q); return; }
+    const r = Math.min(.034, la * .4, lb * .4), A = { x: q.x + ax / la * r, y: q.y + ay / la * r, d: q.d }, D = { x: q.x + bx / lb * r, y: q.y + by / lb * r, d: q.d };
+    o.push(A, { x: (A.x + D.x) * .29 + q.x * .42, y: (A.y + D.y) * .29 + q.y * .42, d: q.d }, D);
+  });
+  return o.length > 2 ? o : p;
 }
 const area = p => { let a = 0; p.forEach((q, i) => { const r = p[(i + 1) % p.length]; a += q.x * r.y - r.x * q.y; }); return a / 2; };
 
@@ -60,6 +71,7 @@ export class Cheek {
     // ex: 元の u,v,z と n(3), 剛さ k, 角の番号
     polys.forEach((p, ci) => {
       if (area(p) < 0) p.reverse();
+      p = soften(p);
       const A = area(p), n = p.length; let cx = 0, cy = 0, D = 0;
       p.forEach((q, i) => { const r = p[(i + 1) % n], k = q.x * r.y - r.x * q.y; cx += (q.x + r.x) * k; cy += (q.y + r.y) * k; D = Math.max(D, q.d); });
       cx /= 6 * A; cy /= 6 * A;
@@ -68,13 +80,13 @@ export class Cheek {
       const put = (x, y, h, d, nx, ny, nz, e) => {
         const dp = this.depth(x, y), z = this.face(y) - dp * h, dd = d || D;
         const k = dd ? 1 - smooth(dd * .72, dd + .02, h) : 0;
-        ex.push(x, y, z, nx, ny, nz, k, ci); v.push(0, 0, 0, 0, 0, 0, h, e, 0); return ex.length / 8 - 1;
+        ex.push(x, y, z, nx, ny, nz, k, ci); v.push(0, 0, 0, 0, 0, 0, h, e, 0, x, y); return ex.length / 8 - 1;
       };
       const nor = p.map((q, i) => { const a = p[(i + n - 1) % n], b = p[(i + 1) % n], x = b.y - a.y, y = a.x - b.x, l = Math.hypot(x, y) || 1; return [x / l, y / l]; });
       const row = [];
-      for (const h of ROWS) row.push(p.map((q, i) => {
+      for (const h of ROWS) row.push(p.map((q, i) => { const k_ = Math.min(2, ROWS.indexOf(h));
         // 切れ目の幅。深い線ほど口が広い。深さの底で閉じる
-        const w = q.d ? (h ? .011 : .024) * (.4 + q.d) * (1 - smooth(0, q.d, h)) : h ? 0 : .012, t = h ? 0 : .75;
+        const w = q.d ? [.030, .016, .010][k_] * (.4 + q.d) * (1 - smooth(0, q.d, h)) : [.014, .005, 0][k_], t = [1.3, .55, 0][k_];
         const l = Math.hypot(nor[i][0], nor[i][1], t);
         return put(q.x - nor[i][0] * w, q.y - nor[i][1] * w, h, q.d, nor[i][0] / l, nor[i][1] / l, t / l, 1);
       }));
@@ -83,7 +95,7 @@ export class Cheek {
       for (let i = 0; i < n; i++) {
         const j = (i + 1) % n;
         for (let k = 0; k < ROWS.length - 1; k++) ix.push(row[k][i], row[k + 1][i], row[k][j], row[k][j], row[k + 1][i], row[k + 1][j]);
-        ix.push(ring[i], row[0][i], ring[j], ring[j], row[0][i], row[0][j], top, ring[i], ring[j], bot, row[5][j], row[5][i]);
+        ix.push(ring[i], row[0][i], ring[j], ring[j], row[0][i], row[0][j], top, ring[i], ring[j], bot, row[LAST][j], row[LAST][i]);
       }
     });
     this.cells = cells; this.ex = new Float32Array(ex); this.fleshIx = ix.length;
@@ -91,7 +103,7 @@ export class Cheek {
     const base = v.length / S, rings = 9, m = this.out.length; this.sk = [];
     for (let i = 0; i <= rings; i++) for (let j = 0; j <= m; j++) {
       const o = this.out[j % m], t = Math.sin(i / rings * Math.PI / 2) * 1.012; this.sk.push([o.x * t, o.y * t]);
-      v.push(0, 0, 0, 0, 0, 0, 0, 0, 1);
+      v.push(0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0);
     }
     for (let i = 0; i < rings; i++) for (let j = 0; j < m; j++) { const a = base + i * (m + 1) + j, b = a + m + 1; ix.push(a, b, a + 1, a + 1, b, b + 1); }
     this.skd = this.sk.map(([x, y]) => this.depth(x, y));

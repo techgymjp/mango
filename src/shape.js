@@ -7,7 +7,7 @@ export const mix = (a, b, t) => a + (b - a) * t;
 export const smooth = (a, b, x) => { x = clamp((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); };
 
 const R2 = y => { const t = y / H; return Math.max(0, 1 - t * t) * (1 + .1 * t) ** 2; };
-const shift = y => { const t = Math.min(0, y / H); return .12 * t * t; };
+const shift = y => { const t = y / H; return t < 0 ? .13 * t * t : -.05 * t * t; };
 
 export function sample(c, y) {
   const f = clamp((Y0 - y) / (2 * Y0) * (N - 1), 0, N - 1.001), i = f | 0;
@@ -46,7 +46,7 @@ function grid(rows, cols, f) {
   }
   return { v: new Float32Array(v), ix: new Uint16Array(ix) };
 }
-export const fruitMesh = () => grid(44, 76, (p, q) => {
+export const fruitMesh = () => grid(56, 92, (p, q) => {
   const y = H * Math.cos(p * Math.PI), a = q * 2 * Math.PI, r = Math.sqrt(R2(y)), k = shift(y);
   const x = Math.cos(a) * r * T, z = Math.sin(a) * r * W, e = .002;
   const dR = (R2(y + e) - R2(y - e)) / (2 * e), dk = (shift(y + e) - shift(y - e)) / (2 * e);
@@ -58,11 +58,20 @@ export const seedMesh = () => grid(20, 32, (p, q) => {
   const t = Math.cos(p * Math.PI), a = q * 2 * Math.PI, r = Math.sqrt(1 - Math.abs(t) ** 2.4), y = t * C.seed.tall;
   return [Math.cos(a) * r, y, Math.sin(a) * r * C.seed.wide + shift(y), Math.cos(a) * r, t * .3, Math.sin(a) * r * .4, 0, 0, 3];
 });
-export const lathe = prof => grid(prof.length - 1, 48, (p, q) => {
+export const lathe = prof => grid(prof.length - 1, 80, (p, q) => {
   const i = Math.round(p * (prof.length - 1)), a = q * 2 * Math.PI, P = prof[Math.max(0, i - 1)], Q = prof[Math.min(prof.length - 1, i + 1)];
   let nr = -(Q[1] - P[1]), ny = Q[0] - P[0]; const l = Math.hypot(nr, ny) || 1; nr /= l; ny /= l;
   return [Math.cos(a) * prof[i][0], prof[i][1], Math.sin(a) * prof[i][0], Math.cos(a) * nr, ny, Math.sin(a) * nr, prof[i][0], 0, 2];
 });
+// 角の丸い、厚みのあるまな板（種別7）
+export function boardMesh(X, Z, y, th) {
+  const v = [], ix = [], n = 64, R = .26, rim = [];
+  for (let i = 0; i < n; i++) { const a = (i + .5) / n * 2 * Math.PI, c = Math.cos(a), s = Math.sin(a); rim.push([Math.sign(c) * (X - R) + c * R, Math.sign(s) * (Z - R) + s * R, c, s]); }
+  const ring = (d, Y, k, ny) => { const b = v.length / 9; for (const [x, z, c, s] of rim) v.push(x - c * d, Y, z - s * d, c * k, ny, s * k, 0, 0, 7); return b; };
+  const a = ring(.035, y, 0, 1), b = ring(.012, y - .010, .6, .8), c = ring(0, y - .035, 1, 0), d = ring(0, y - th, 1, 0), m = v.length / 9; v.push(0, y, 0, 0, 1, 0, 0, 0, 7);
+  for (let i = 0; i < n; i++) { const j = (i + 1) % n; ix.push(m, a + j, a + i); for (const [p, q] of [[a, b], [b, c], [c, d]]) ix.push(p + i, p + j, q + i, q + i, p + j, q + j); }
+  return { v: new Float32Array(v), ix: new Uint16Array(ix) };
+}
 // 刃（種別5）と柄（種別6）。原点は刃先
 export function knifeMesh() {
   const v = [], ix = [];

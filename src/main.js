@@ -1,7 +1,7 @@
 import { C } from './config.js';
-import { N, Y0, yAt, sample, clamp, mix, smooth, seedX, skinX, volume, ideal, fruitMesh, seedMesh, lathe, knifeMesh } from './shape.js';
+import { N, Y0, yAt, sample, clamp, mix, smooth, seedX, skinX, volume, ideal, fruitMesh, seedMesh, lathe, knifeMesh, boardMesh } from './shape.js';
 import { Cheek, makeLine, side, onLine } from './bloom.js';
-import { setup, mul, move, rotY, rotZ, LAY } from './gl.js';
+import { setup, sunView, mul, move, rotY, rotZ, LAY } from './gl.js';
 import * as au from './audio.js';
 import { names, text, pick, RTL, LANGS } from './i18n.js';
 
@@ -24,18 +24,19 @@ function setLang(l) {
 const shareUrl = () => new URL(pathOf(lang), location.href.split(/[?#]/)[0]).href;
 
 // ---- 描画の準備
-const G = setup(cv); let ready = false;
+const G = setup(cv, PHONE); let ready = false;
 if (!G) { document.body.insertAdjacentHTML('beforeend', '<p style="position:fixed;inset:45% 20px auto;text-align:center">WebGL</p>'); throw new Error('WebGL が使えません'); }
 const { gl, P } = G, LIT = [3, 3, 3];
 const mFruit = G.mesh(fruitMesh(), [3, 3]), mSeed = G.mesh(seedMesh(), LIT), mKnife = G.mesh(knifeMesh(), LIT);
 const mPlate = G.mesh(lathe([[0, 0], [1.05, 0], [1.2, .02], [1.5, .1], [1.72, .15], [1.76, .14], [1.72, .1], [1.2, -.05], [0, -.05]]), LIT);
 const mBowl = G.mesh(lathe([[0, .04], [.5, .05], [.85, .2], [1.12, .5], [1.24, .82], [1.29, .83], [1.28, .78], [1.15, .42], [.8, .06], [.55, -.02], [0, -.02]]), LIT);
-const mCheek = G.mesh(null, LIT, true), mLine = G.mesh(null, LIT, true), mRoom = G.mesh({ v: new Float32Array([-1, -1, 3, -1, -1, 3]), ix: new Uint16Array([0, 1, 2]) }, [2]);
+const mBoard = G.mesh(boardMesh(1.82, 2.02, -1.256, .17), LIT), LP = sunView(-.7);
+const mCheek = G.mesh(null, [3, 3, 3, 2], true), mLine = G.mesh(null, LIT, true), mRoom = G.mesh({ v: new Float32Array([-1, -1, 3, -1, -1, 3]), ix: new Uint16Array([0, 1, 2]) }, [2]);
 cv.addEventListener('webglcontextlost', e => e.preventDefault()); cv.addEventListener('webglcontextrestored', () => location.reload());
 
-const TB = -1.29;                                  // まな板の高さ
-let ratio = Math.min(devicePixelRatio || 1, PHONE ? C.render.phoneRatio : C.render.pcRatio), vw = 0, vh = 0;
-function size() { vw = innerWidth; vh = innerHeight; cv.width = vw * ratio | 0; cv.height = vh * ratio | 0; gl.viewport(0, 0, cv.width, cv.height); dirty = 3; }
+const TB = -1.256;                                  // まな板の高さ
+let ratio = +(/[?&]r=([\d.]+)/.exec(location.search) || [])[1] || Math.min(devicePixelRatio || 1, PHONE ? C.render.phoneRatio : C.render.pcRatio), vw = 0, vh = 0;
+function size() { vw = innerWidth; vh = innerHeight; cv.width = vw * ratio | 0; cv.height = vh * ratio | 0; gl.viewport(0, 0, cv.width, cv.height); G.back.size(); dirty = 3; }
 
 // ---- カメラ
 const VIEW = {
@@ -85,7 +86,7 @@ function ui() {
 function pop(s) { const e = $('pop'); e.textContent = s; e.classList.remove('go'); void e.offsetWidth; e.classList.add('go'); }
 
 // ---- おろす
-function startCut(sd, x) { cut = { sd, y: Y0, c: cutNo ? null : null, i: 0, kx: clamp(sd * x, .02, C.cut.max), hit: false, stuck: false, off: 0, arr: new Float32Array(N).fill(.6) }; knife.a = 1; au.play('su', .35, .9); ui(); }
+function startCut(sd, x) { cut = { sd, y: Y0, c: cutNo ? null : null, i: 0, kx: clamp(sd * x, .02, C.cut.max), hit: false, stuck: false, off: 0, arr: new Float32Array(N).fill(.6) }; knife.a = 1; au.duck(.35, .12); au.play('su', .35, .9); ui(); }
 function doCut(dt) {
   const K = C.cut, s0 = seedX(cut.y, yaw, cut.sd, fruit.th); let ax = clamp(cut.sd * ptr.wx + cut.off, -.3, K.max), pen = s0 - ax;
   let left = Math.min(Math.max(0, cut.y - ptr.wy), (cut.hit ? K.slideSpeed : K.speed) * dt), moved = 0; const was = cut.hit; cut.stuck = false; cut.hit = pen > -.004 && s0 > 0;
@@ -111,7 +112,7 @@ function endCut() {
   let gap = 0, n = 0; for (let y = -.8; y <= .8; y += .1) { gap += sample(arr, y) - seedX(y, yaw, sd, fruit.th); n++; }
   const c = arr.map(x => x * sd); if (sd > 0) cR = c; else cL = c;
   falls.push({ sd, c, t: 0, vol, m: arr.reduce((a, b) => a + b) / N }); pop(gap / n < C.cut.near && vol > fruit.ideal * .4 ? t.near : vol < fruit.ideal * .38 ? t.far : '');
-  au.quiet(); au.play('su', .8); buzz(10); cut = null; cutNo++; knife.a = 0; ptr.mode = ''; st = 'fall'; ui();
+  au.quiet(); au.play('su', .8); buzz(10); cut = null; au.duck(1, .6); cutNo++; knife.a = 0; ptr.mode = ''; st = 'fall'; ui();
 }
 function lay() {
   const f = falls.reduce((a, b) => b.vol > a.vol ? b : a); fruit.main = f; f.used = true;
@@ -169,7 +170,7 @@ function doPush(dt) {
 function bloom() {
   push = null; ptr.mode = ''; st = 'bloom'; popped = time; const d = clamp(cheek.meanDepth() / .85, 0, 1); cheek.to = .5 + .5 * d;
   if (torn) { au.play('su', .6); for (let i = 0; i < 6; i++) setTimeout(() => au.play('poto', .5, rand(1.1, 1.7)), 350 + i * 90); }
-  else { cheek.kick(5.5 * (.4 + .6 * d)); glow = 1; au.play('purun', 1, 1.12 - .2 * d); setTimeout(() => au.play('chime', .55), 220); buzz([12, 40, 18, 50, 8]); }
+  else { cheek.kick(5.5 * (.4 + .6 * d)); glow = 1; au.duck(.25, .03); setTimeout(() => au.duck(1, .7), 900); au.play('purun', 1, 1.12 - .2 * d); setTimeout(() => au.play('chime', .55), 220); buzz([12, 40, 18, 50, 8]); }
   view = VIEW.result; ui();
 }
 function finish() {
@@ -240,18 +241,28 @@ function update(dt) {
 
 // ---- 描く
 const sh = new Float32Array(12);
-function use(n) { const p = P[n]; gl.useProgram(p.p); return p.u; }
+let pass = 0;                                      // 1 は、太陽から見た影を描いている間
+function use(n) {
+  const { p, u } = P[pass ? n + 'S' : n]; gl.useProgram(p); gl.uniformMatrix4fv(u.uVP, false, pass ? LP : VP);
+  if (!pass) { gl.uniform3fv(u.uEye, eye); gl.uniformMatrix4fv(u.uLP, false, LP); gl.uniform1f(u.uShOn, G.shadow ? 1 : 0); gl.uniform4fv(u.uSh, sh); gl.uniform1f(u.uGlow, 0); } return u;
+}
 function draw() {
-  gl.clear(gl.DEPTH_BUFFER_BIT); let u = use('room'); gl.disable(gl.DEPTH_TEST);
-  gl.uniform3fv(u.uEye, eye); gl.uniform3fv(u.uRt, rt); gl.uniform3fv(u.uUp, up); gl.uniform3fv(u.uFw, fw); gl.uniform2f(u.uTan, TAN * asp, TAN); gl.uniform1f(u.uTb, TB);
+  if (G.shadow) { pass = 1; G.shadow.begin(); objects(); G.shadow.end(); pass = 0; }
+  gl.clear(gl.DEPTH_BUFFER_BIT);
   sh.fill(0); sh[2] = sh[6] = sh[10] = 1; const inHand = st === 'turn' || st === 'fall';
   if (inHand) sh.set([0, .05, .62, .5], 0); else if (st === 'lay' || st === 'score') sh.set([mix(1.2 * cheek.from.sd, 0, ease(cheek.k)), 0, 1.02, .42], 0);
   if (dish > 0) sh.set([dishX(), 0, 1.75, .45], 4);
   falls.forEach(f => { if (!f.used) sh.set([f.sd * 2.5 * ease(f.t), -.5, 1.1, .4 * f.t], 8); });
-  gl.uniform4fv(u.uSh, sh); mRoom.draw(); gl.enable(gl.DEPTH_TEST);
+  // 手前から先に描き、隠れる所の計算を省く
+  G.back.begin(); const u = use('room');
+  gl.uniform3fv(u.uRt, rt); gl.uniform3fv(u.uUp, up); gl.uniform3fv(u.uFw, fw); gl.uniform2f(u.uTan, TAN * asp, TAN); gl.uniform1f(u.uTb, TB - .17);
+  mRoom.draw(); G.back.end(); objects(); use('copy'); gl.depthFunc(gl.LEQUAL); mRoom.draw(); gl.depthFunc(gl.LESS);
+}
+function objects() {
+  let u;
 
   if (st === 'turn' || st === 'fall' || st === 'lay') {
-    u = use('fruit'); gl.uniformMatrix4fv(u.uVP, false, VP); gl.uniform3fv(u.uEye, eye); gl.uniform1f(u.uGlow, 0); gl.uniform1f(u.uTh, fruit.th);
+    u = use('fruit'); gl.uniform1f(u.uTh, fruit.th);
     gl.uniform2f(u.uYaw, Math.cos(yaw), Math.sin(yaw));
     const jit = shake * Math.sin(time * 90) * .012; let r = cR, l = cL;
     if (cut) { const a = cut.arr.map((x, i) => cut.sd * (i < cut.i ? x : cut.kx)); if (cut.sd > 0) r = a; else l = a; }
@@ -264,24 +275,25 @@ function draw() {
     gl.uniform2f(u.uSeam, 0, 0);
     for (const f of falls) { if (f.used) continue; const e = ease(f.t), m = mul(move(f.sd * (.12 * smooth(0, .15, f.t) + 2.45 * e), (TB + .8) * e + Math.sin(f.t * Math.PI) * .1, -.5 * e), rotZ(-f.sd * Math.PI / 2 * smooth(.05, .75, f.t))); gl.uniform1f(u.uMode, f.sd > 0 ? 2 : 3); gl.uniform1fv(u.uR, f.sd > 0 ? f.c : cR); gl.uniform1fv(u.uLf, f.sd > 0 ? cL : f.c); gl.uniformMatrix4fv(u.uM, false, m); mFruit.draw(); }
   }
-  u = use('lit'); gl.uniformMatrix4fv(u.uVP, false, VP); gl.uniform3fv(u.uEye, eye); gl.uniform1f(u.uGlow, glow); gl.uniform3f(u.uS, 1, 1, 1);
+  u = use('lit'); gl.uniform1f(u.uGlow, glow); gl.uniform3f(u.uS, 1, 1, 1);
   if (cheek) {
     let y = TB + cheek.H0 + .02, m;
     if (st === 'lay') { const e = ease(cheek.k), f = cheek.from; m = mul(move(f.sd * 2.5 * (1 - e), y + Math.sin(e * Math.PI) * .25, -.5 * (1 - e)), mul(rotY(-f.sd * Math.PI / 2 * (1 - e)), LAY)); }
     else { const b = clamp(cheek.b, 0, 1), k = torn ? cheek.dice : 0; y = TB + mix(.02, .1, dish) + mix(cheek.H0 * (1 - b) , 0, k) + (torn ? .5 * ease(dish) * (1 - k) : 0); m = mul(move(0, y, 0), mul(rotY(spin), LAY)); }
     gl.uniformMatrix4fv(u.uM, false, m); mCheek.draw(torn && cheek.dice > .12 ? cheek.fleshIx : mCheek.n);
-    if (st === 'score' && lineMesh()) { gl.enable(gl.BLEND); gl.uniform4f(u.uC, 1, 1, 1, 1); mLine.draw(); gl.disable(gl.BLEND); }
+    if (!pass && st === 'score' && lineMesh()) { gl.enable(gl.BLEND); gl.uniform4f(u.uC, 1, 1, 1, 1); mLine.draw(); gl.disable(gl.BLEND); }
   }
   if (dish > 0) { gl.uniform4f(u.uC, .97, .98, .95, torn ? 0 : 1); gl.uniformMatrix4fv(u.uM, false, move(dishX(), TB + .06, 0)); (torn ? mBowl : mPlate).draw(); }
   if (st === 'turn' && cut) { gl.uniformMatrix4fv(u.uM, false, mul(mul(move(knife.x + shake * Math.sin(time * 110) * .012, cut.y, .95), rotY(.13 * cut.sd)), move(0, 0, -.85))); mKnife.draw(); }
-  if (seedA > .02 && (st === 'turn' || st === 'fall')) {
+  gl.uniformMatrix4fv(u.uM, false, move(0, 0, 0)); mBoard.draw();
+  if (!pass && seedA > .02 && (st === 'turn' || st === 'fall')) {
     gl.enable(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.enable(gl.CULL_FACE); gl.cullFace(gl.FRONT); gl.uniform4f(u.uC, 1, 1, 1, .62 * seedA); gl.uniform3f(u.uS, fruit.th, 1, 1); gl.uniformMatrix4fv(u.uM, false, cy ? mul(rotY(-1.25 * falls[1].sd * ease(Math.min(1, cy * 1.6))), rotY(yaw)) : rotY(yaw)); mSeed.draw(); gl.disable(gl.CULL_FACE); gl.enable(gl.DEPTH_TEST); gl.disable(gl.BLEND);
   }
 }
 // 2回目を切っている間は、切り終えた側だけを平らにする
 function drawPartial(u, m) {
   const sd = cut.sd; gl.uniform1f(u.uMode, 1); const a = cut.arr.map((x, i) => sd * (i < cut.i ? x : cut.kx));
-  gl.uniform1fv(sd > 0 ? u.uR : u.uLf, sd > 0 ? none() : noneL()); gl.uniformMatrix4fv(u.uM, false, m); gl.uniform2f(u.uSeam, 0, 0); mFruit.draw();
+  gl.uniform1fv(sd > 0 ? u.uR : u.uLf, sd > 0 ? none() : noneL()); gl.uniformMatrix4fv(u.uM, false, m); gl.uniform2f(u.uSeam, 0, 0); mFruit.draw(); if (pass) return;
   // 切れ目の線だけを重ねる
   gl.uniform1f(u.uMode, 0); gl.uniform1fv(sd > 0 ? u.uR : u.uLf, a); gl.uniform2f(u.uSeam, sd, 0); gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(-1, -1);
   gl.enable(gl.SCISSOR_TEST); const x = Math.round((onScreen(cut.kx * sd * .5)) * cv.width); sd > 0 ? gl.scissor(x, 0, cv.width - x, cv.height) : gl.scissor(0, 0, x, cv.height); mFruit.draw(); gl.disable(gl.SCISSOR_TEST); gl.disable(gl.POLYGON_OFFSET_FILL);
@@ -289,11 +301,12 @@ function drawPartial(u, m) {
 const onScreen = x => { const w = VP[3] * x + VP[15], X = VP[0] * x + VP[12]; return (X / w + 1) / 2; };
 const ease = k => k * k * (3 - 2 * k), dishX = () => 5 * (1 - ease(dish)) ** 2;
 
-let last = 0, slow = 0, seen = 0, frames = 0;
+let tick = false, last = 0, slow = 0, seen = 0, frames = 0;
 function frame(now) {
   requestAnimationFrame(frame); const raw = now - last; last = now; if (document.hidden) return;
   const dt = clamp(raw / 1000, .001, .04), busy = update(dt), moving = camera(dt);
-  if (busy || moving || dirty > 0) { dirty--; draw(); frames++; if (raw < 100) { slow += (raw - slow) * .05; if (++seen > 50 && slow > 21 && ratio > C.render.minRatio) { ratio = Math.max(C.render.minRatio, ratio * .8); seen = 0; slow = 16; size(); } } }
+  const skip = PHONE && st === 'title' && (tick = !tick);        // 題名の画面は半分のコマ数で足りる
+  if (!skip && (busy || moving || dirty > 0)) { dirty--; draw(); frames++; if (raw < 100) { slow += (raw - slow) * .05; if (++seen > 50 && slow > 21 && ratio > C.render.minRatio && !/[?&]r=/.test(location.search)) { ratio = Math.max(C.render.minRatio, ratio * .8); seen = 0; slow = 16; size(); } else if (seen > 120 && slow > 26 && G.shadow) { G.shadow = null; seen = 0; } } }
 }
 
 // ---- 画面
@@ -301,7 +314,7 @@ function toTitle() {
   st = 'title'; view = VIEW.title; torn = false; fruit = { th: .15, seen: false }; const c = Float32Array.from({ length: N }, (_, i) => Math.max(.14, seedX(yAt(i), 0, 1, .15)));
   cheek = new Cheek(c, 0, 1); let k = 0; const w = () => Math.sin(++k * 12.9) * .025;
   for (const x of [-.56, -.28, 0, .28, .56]) cheek.lines.push(makeLine([[x + w(), -1.2], [x + w() * 2, 0], [x + w(), 1.2]], .92)); for (const y of [-.78, -.5, -.24, .04, .3, .57, .84]) cheek.lines.push(makeLine([[-1, y + w()], [0, y + w() * 2], [1, y + w()]], .92));
-  cheek.build(); cheek.b = cheek.to = 1; cheek.cells.forEach(c => c.b = 1); cheek.pose(); upload(true); dish = 1; falls = []; cut = null; lines = []; push = null; core = 0; ui();
+  cheek.build(); cheek.b = cheek.to = 1; cheek.cells.forEach(c => c.b = 1); cheek.pose(); upload(true); dish = 1; falls = []; cut = null; lines = []; push = null; core = 0; au.duck(1); ui();
 }
 function next() { au.play('tap', 1); newFruit(); }
 $('start').onclick = () => { au.unlock(); au.play('tap', 1); newFruit(); };
@@ -329,4 +342,4 @@ addEventListener('resize', size);
 setLang(page !== 'ja' ? page : LANGS.includes(store.get('lang')) ? store.get('lang') : pick(navigator.languages));
 setMute(!!store.get('mute')); size(); if (SHOT) root.classList.add('shot'); toTitle(); requestAnimationFrame(frame);
 au.loadSounds(p => { $('start').textContent = `${t.load} ${Math.round(p * 100)}%`; }).catch(() => { }).then(() => { ready = true; $('start').disabled = false; $('start').textContent = t.start; });
-if (/[?&]debug/.test(location.search)) window.__m = { get s() { return { st, yaw, cut, lines, cheek, torn, fruit, res, frames, ratio, slow, cam }; }, set(f) { f({ setYaw: v => yaw = v, setCount: v => count = v }); }, seed: (y, sd) => seedX(y, yaw, sd, fruit.th), px: (x, y, z) => { const w = VP[3] * x + VP[7] * y + VP[11] * z + VP[15]; return [((VP[0] * x + VP[4] * y + VP[8] * z + VP[12]) / w + 1) / 2 * vw, (1 - (VP[1] * x + VP[5] * y + VP[9] * z + VP[13]) / w) / 2 * vh]; }, faceY, view: v => { Object.assign(VIEW.title, v); } };
+if (/[?&]debug/.test(location.search)) window.__m = { G, bench(n) { const p = new Uint8Array(4), t = performance.now(); for (let i = 0; i < n; i++) { draw(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, p); } return (performance.now() - t) / n; }, get s() { return { st, yaw, cut, lines, cheek, torn, fruit, res, frames, ratio, slow, cam }; }, set(f) { f({ setYaw: v => yaw = v, setCount: v => count = v }); }, seed: (y, sd) => seedX(y, yaw, sd, fruit.th), px: (x, y, z) => { const w = VP[3] * x + VP[7] * y + VP[11] * z + VP[15]; return [((VP[0] * x + VP[4] * y + VP[8] * z + VP[12]) / w + 1) / 2 * vw, (1 - (VP[1] * x + VP[5] * y + VP[9] * z + VP[13]) / w) / 2 * vh]; }, faceY, view: v => { Object.assign(VIEW.title, v); } };
