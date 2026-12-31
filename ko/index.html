@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="ko" dir="ltr">
+<head>
+<meta charset="utf-8">
+<title>망고 꽃 피우기</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="description" content="보이지 않는 씨에 바짝 붙여 자르고, 뒤집으면 꽃이 피어요. 무료 망고 자르기 게임.">
+<meta name="theme-color" content="#b9dfdc">
+<link rel="canonical" href="https://techgymjp.github.io/mango/ko/">
+<link rel="alternate" hreflang="ja" href="https://techgymjp.github.io/mango/">
+<link rel="alternate" hreflang="en" href="https://techgymjp.github.io/mango/en/">
+<link rel="alternate" hreflang="es" href="https://techgymjp.github.io/mango/es/">
+<link rel="alternate" hreflang="pt" href="https://techgymjp.github.io/mango/pt/">
+<link rel="alternate" hreflang="de" href="https://techgymjp.github.io/mango/de/">
+<link rel="alternate" hreflang="fr" href="https://techgymjp.github.io/mango/fr/">
+<link rel="alternate" hreflang="it" href="https://techgymjp.github.io/mango/it/">
+<link rel="alternate" hreflang="ko" href="https://techgymjp.github.io/mango/ko/">
+<link rel="alternate" hreflang="zh-Hant" href="https://techgymjp.github.io/mango/zh-hant/">
+<link rel="alternate" hreflang="id" href="https://techgymjp.github.io/mango/id/">
+<link rel="alternate" hreflang="ru" href="https://techgymjp.github.io/mango/ru/">
+<link rel="alternate" hreflang="vi" href="https://techgymjp.github.io/mango/vi/">
+<link rel="alternate" hreflang="tr" href="https://techgymjp.github.io/mango/tr/">
+<link rel="alternate" hreflang="th" href="https://techgymjp.github.io/mango/th/">
+<link rel="alternate" hreflang="ar" href="https://techgymjp.github.io/mango/ar/">
+<link rel="alternate" hreflang="hi" href="https://techgymjp.github.io/mango/hi/">
+<link rel="alternate" hreflang="bn" href="https://techgymjp.github.io/mango/bn/">
+<link rel="alternate" hreflang="ur" href="https://techgymjp.github.io/mango/ur/">
+<link rel="alternate" hreflang="sw" href="https://techgymjp.github.io/mango/sw/">
+<link rel="alternate" hreflang="ta" href="https://techgymjp.github.io/mango/ta/">
+<link rel="alternate" hreflang="x-default" href="https://techgymjp.github.io/mango/en/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="망고 꽃 피우기">
+<meta property="og:title" content="망고 꽃 피우기">
+<meta property="og:description" content="보이지 않는 씨에 바짝 붙여 자르고, 뒤집으면 꽃이 피어요. 무료 망고 자르기 게임.">
+<meta property="og:url" content="https://techgymjp.github.io/mango/ko/">
+<meta property="og:image" content="https://techgymjp.github.io/mango/assets/ogp.jpg">
+<meta property="og:image:type" content="image/jpeg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="망고 꽃 피우기">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="망고 꽃 피우기">
+<meta name="twitter:description" content="보이지 않는 씨에 바짝 붙여 자르고, 뒤집으면 꽃이 피어요. 무료 망고 자르기 게임.">
+<meta name="twitter:image" content="https://techgymjp.github.io/mango/assets/ogp.jpg">
+<link rel="icon" href="../assets/icon.png">
+<link rel="apple-touch-icon" href="../assets/icon.png">
+<link rel="stylesheet" href="../src/style.css?v=myayhwri">
+<link rel="modulepreload" href="../src/config.js">
+<link rel="modulepreload" href="../src/shape.js">
+<link rel="modulepreload" href="../src/bloom.js">
+<link rel="modulepreload" href="../src/gl.js">
+<link rel="modulepreload" href="../src/audio.js">
+<link rel="modulepreload" href="../src/i18n.js">
+</head>
+<body data-page="ko">
+<canvas id="cv" aria-label="망고 꽃 피우기"></canvas>
+<main id="title">
+<h1 data-t="name">망고 꽃 피우기</h1>
+<div class="foot">
+<button class="big" id="start" disabled>준비 중</button>
+<div class="row"><button class="soft" id="how" data-t="how">놀이 방법</button><select class="soft" id="lang" aria-label="Language"></select></div>
+</div>
+</main>
+<div id="hud" hidden>
+<div class="bar"><button class="icon" id="home" data-l="home"><svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></svg></button><div id="dots"><i></i><i></i><i></i><i></i></div><button class="icon" id="snd" data-l="sound"><svg viewBox="0 0 24 24"><path d="M4 9.500v5h4l5 4v-13l-5 4z"/><path class="wave" d="M16.500 9a4 4 0 010 6M19 6.500a8 8 0 010 11"/><path class="cross" d="M17 9.500l5 5m0-5l-5 5"/></svg></button></div>
+<p id="hint" aria-live="polite"></p>
+<button class="big" id="open" data-t="open" hidden></button>
+</div>
+<div id="ghost"></div><div id="pop"></div>
+<div id="result" hidden><div class="card"><p id="got"></p><p id="left"></p><p id="laugh"></p><p id="best"></p><div class="row"><button class="soft" id="share" data-t="share"></button><button class="big" id="next" data-t="next"></button></div></div></div>
+<div class="sheet" id="help" role="dialog" aria-modal="true" hidden><div>
+<h2 data-t="how"></h2>
+<ol>
+<li><svg viewBox="0 0 44 44"><ellipse cx="22" cy="21" rx="12" ry="15" fill="#f0901a"/><path d="M6 36q16 8 32 0m-5-3l5 3-3 5" fill="none" stroke="#17383b" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg><span><b data-t="s1"></b><span data-t="h1"></span></span></li>
+<li><svg viewBox="0 0 44 44"><ellipse cx="22" cy="23" rx="14" ry="17" fill="#ffb21c"/><ellipse cx="22" cy="23" rx="4" ry="13" fill="#fff0c0"/><path d="M29 3v35m-5-5l5 6 5-6" fill="none" stroke="#17383b" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg><span><b data-t="s2"></b><span data-t="h2"></span></span></li>
+<li><svg viewBox="0 0 44 44"><ellipse cx="22" cy="22" rx="16" ry="19" fill="#ffb21c"/><path d="M15 5v34M22 3v38M29 5v34M7 14h30M6 22h32M7 30h30" stroke="#c8650a" stroke-width="2.500"/></svg><span><b data-t="s3"></b><span data-t="h3"></span></span></li>
+<li><svg viewBox="0 0 44 44"><g fill="#ffb21c"><path d="M18 24l-1-16h10l-1 16zM15 25L6 13l8-6 5 17zM29 25l9-12-8-6-5 17zM12 28L2 23l4-8 11 11zM32 28l10-5-4-8-11 11z"/></g><path d="M5 30q17 -9 34 0q-17 8 -34 0z" fill="#c62f1d"/><path d="M22 43v-6m-4 3l4-4 4 4" fill="none" stroke="#17383b" stroke-width="3" stroke-linecap="round"/></svg><span><b data-t="s4"></b><span data-t="h4"></span></span></li>
+</ol>
+<p id="pc" data-t="pc" hidden></p><p data-t="g1"></p><p data-t="g2"></p><p class="note"><span data-t="n1"></span> <span data-t="n2"></span></p>
+<button class="big" data-close data-t="close"></button>
+</div></div>
+<div class="sheet" id="sharer" role="dialog" aria-modal="true" hidden><div><h2 data-t="share"></h2><div id="via"></div><button class="soft" data-close data-t="close"></button></div></div>
+<script type="module" src="../src/main.js?v=myayhwri"></script>
+</body>
+</html>

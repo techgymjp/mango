@@ -1,0 +1,332 @@
+import { C } from './config.js';
+import { N, Y0, yAt, sample, clamp, mix, smooth, seedX, skinX, volume, ideal, fruitMesh, seedMesh, lathe, knifeMesh } from './shape.js';
+import { Cheek, makeLine, side, onLine } from './bloom.js';
+import { setup, mul, move, rotY, rotZ, LAY } from './gl.js';
+import * as au from './audio.js';
+import { names, text, pick, RTL, LANGS } from './i18n.js';
+
+const $ = id => document.getElementById(id), root = document.documentElement, cv = $('cv');
+const store = { get: k => { try { return localStorage.getItem('mango.' + k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem('mango.' + k, v); } catch { } } };
+const PHONE = matchMedia('(pointer:coarse)').matches, SHOT = /[?&]shot/.test(location.search);
+const buzz = p => { try { navigator.vibrate?.(p); } catch { } };
+const rand = (a, b) => a + Math.random() * (b - a);
+
+// ---- 言語
+let lang, t;
+const page = document.body.dataset.page;
+const pathOf = l => (page === 'ja' ? './' : '../') + (l === 'ja' ? '' : l.toLowerCase() + '/');
+function setLang(l) {
+  lang = l; t = text(l); root.lang = l; root.dir = RTL.includes(l) ? 'rtl' : 'ltr'; document.title = l === 'ja' ? 'マンゴー：花咲きカットの果物切りゲーム' : t.name;
+  document.querySelectorAll('[data-t]').forEach(e => e.textContent = t[e.dataset.t]);
+  document.querySelectorAll('[data-l]').forEach(e => e.setAttribute('aria-label', t[e.dataset.l]));
+  $('start').textContent = ready ? t.start : t.load; $('lang').value = l;
+}
+const shareUrl = () => new URL(pathOf(lang), location.href.split(/[?#]/)[0]).href;
+
+// ---- 描画の準備
+const G = setup(cv); let ready = false;
+if (!G) { document.body.insertAdjacentHTML('beforeend', '<p style="position:fixed;inset:45% 20px auto;text-align:center">WebGL</p>'); throw new Error('WebGL が使えません'); }
+const { gl, P } = G, LIT = [3, 3, 3];
+const mFruit = G.mesh(fruitMesh(), [3, 3]), mSeed = G.mesh(seedMesh(), LIT), mKnife = G.mesh(knifeMesh(), LIT);
+const mPlate = G.mesh(lathe([[0, 0], [1.05, 0], [1.2, .02], [1.5, .1], [1.72, .15], [1.76, .14], [1.72, .1], [1.2, -.05], [0, -.05]]), LIT);
+const mBowl = G.mesh(lathe([[0, .04], [.5, .05], [.85, .2], [1.12, .5], [1.24, .82], [1.29, .83], [1.28, .78], [1.15, .42], [.8, .06], [.55, -.02], [0, -.02]]), LIT);
+const mCheek = G.mesh(null, LIT, true), mLine = G.mesh(null, LIT, true), mRoom = G.mesh({ v: new Float32Array([-1, -1, 3, -1, -1, 3]), ix: new Uint16Array([0, 1, 2]) }, [2]);
+cv.addEventListener('webglcontextlost', e => e.preventDefault()); cv.addEventListener('webglcontextrestored', () => location.reload());
+
+const TB = -1.29;                                  // まな板の高さ
+let ratio = Math.min(devicePixelRatio || 1, PHONE ? C.render.phoneRatio : C.render.pcRatio), vw = 0, vh = 0;
+function size() { vw = innerWidth; vh = innerHeight; cv.width = vw * ratio | 0; cv.height = vh * ratio | 0; gl.viewport(0, 0, cv.width, cv.height); dirty = 3; }
+
+// ---- カメラ
+const VIEW = {
+  title: { p: .62, y: TB + .55, w: 1.95, h: 2.9, up: -.12 },
+  cut: { p: .2, y: 0, w: 1.62, h: 2.35, up: .1 },
+  score: { p: 1.42, y: TB, w: 1.32, h: 2.05, up: 0 },
+  push: { p: .78, y: TB + .5, w: 1.75, h: 2.5, up: 0 },
+  result: { p: .72, y: TB + .55, w: 1.62, h: 2.45, up: -.3 }
+};
+const TAN = Math.tan(.29); let view = VIEW.title, cam = { ...view }, eye = [0, 0, 5], rt, up, fw, VP, asp = 1;
+function camera(dt) {
+  const k = 1 - Math.exp(-dt * 5.5); let m = 0;
+  for (const q in view) { const d = view[q] - cam[q]; m = Math.max(m, Math.abs(d)); cam[q] += d * k; }
+  asp = vw / vh; const dist = Math.max(cam.w / (TAN * asp), cam.h / TAN), s = Math.sin(cam.p), c = Math.cos(cam.p);
+  fw = [0, -s, -c]; up = [0, c, -s]; rt = [1, 0, 0];
+  const sh = cam.up * dist * TAN;
+  eye = [0, cam.y + s * dist + up[1] * sh, c * dist + up[2] * sh];
+  const n = 1, f = 60, pr = new Float32Array([1 / (TAN * asp), 0, 0, 0, 0, 1 / TAN, 0, 0, 0, 0, (f + n) / (n - f), -1, 0, 0, 2 * f * n / (n - f), 0]);
+  const V = new Float32Array([1, up[0], -fw[0], 0, 0, up[1], -fw[1], 0, 0, up[2], -fw[2], 0, -eye[0], -(up[1] * eye[1] + up[2] * eye[2]), fw[1] * eye[1] + fw[2] * eye[2], 1]);
+  VP = mul(pr, V); return m > .002;
+}
+const ray = (x, y) => { const a = (x / vw * 2 - 1) * TAN * asp, b = (1 - y / vh * 2) * TAN; return [a, fw[1] + up[1] * b, fw[2] + up[2] * b]; };
+const onFront = (x, y) => { const d = ray(x, y), k = -eye[2] / d[2]; return [eye[0] + d[0] * k, eye[1] + d[1] * k]; };
+const onFace = (x, y) => { const d = ray(x, y), k = (faceY() - eye[1]) / d[1]; return [eye[0] + d[0] * k, -(eye[2] + d[2] * k)]; };
+
+// ---- 遊びの状態
+let st = 'title', fruit, yaw = 0, cR, cL, cutNo = 0, cut = null, falls = [], cheek = null, lines = [], stroke = null, torn = false, push = null, popped = 0, spin = 0, spinV = 0, dish = 0, glow = 0, shake = 0, time = 0, core = 0, cy = 0, res = null, dirty = 3, turned = false, seedA = 0, knife = { x: .3, y: 1.8, a: 0 };
+let count = +store.get('count') || 0, best = +store.get('best') || 0;
+const faceY = () => TB + cheek.H0 + .02;
+const none = () => new Float32Array(N).fill(9), noneL = () => new Float32Array(N).fill(-9);
+
+function newFruit() {
+  fruit = { th: count < C.seed.visibleFruits ? .15 : rand(...C.seed.thick), seen: count < C.seed.visibleFruits, g: rand(...C.weight) };
+  fruit.ideal = ideal(fruit.th); fruit.vol = 0;
+  yaw = rand(.95, 1.9) * (Math.random() < .5 ? -1 : 1); cR = none(); cL = noneL(); cutNo = 0; cut = null; falls = []; cheek = null; lines = []; stroke = null; torn = false; push = null; popped = 0; spin = 0; spinV = 0; dish = 0; core = 0; cy = 0; turned = false; res = null; knife.a = 0; seedA = fruit.seen ? 1 : 0;
+  st = 'turn'; view = VIEW.cut; ui();
+}
+const stage = () => ({ turn: cutNo || turned ? 1 : 0, fall: 1, lay: 2, score: 2, push: 3, bloom: 3, result: 4 })[st];
+function hint(s) { if (lang === 'ja') s = s.replace(/。(?=.)/g, '。\n'); if ($('hint').textContent !== s) $('hint').textContent = s; $('hint').hidden = !s; }
+let ghostAt = 0;
+function ui() {
+  $('title').hidden = st !== 'title'; $('hud').hidden = st === 'title'; $('result').hidden = st !== 'result'; ghostAt = time + (count < 2 ? .5 : 6);
+  const k = stage(); [...$('dots').children].forEach((d, i) => d.className = i < k ? 'ok' : i === k ? 'on' : '');
+  $('open').hidden = !(st === 'score' && lines.length >= C.score.minLines);
+  if (st === 'turn') hint(cutNo ? t.h5 : turned ? t.h2 : t.h1); else if (st === 'score') hint(torn ? t.tear : t.h3); else if (st === 'push') hint(t.h4); else if (st !== 'title') hint('');
+}
+function pop(s) { const e = $('pop'); e.textContent = s; e.classList.remove('go'); void e.offsetWidth; e.classList.add('go'); }
+
+// ---- おろす
+function startCut(sd, x) { cut = { sd, y: Y0, c: cutNo ? null : null, i: 0, kx: clamp(sd * x, .02, C.cut.max), hit: false, stuck: false, off: 0, arr: new Float32Array(N).fill(.6) }; knife.a = 1; au.play('su', .35, .9); ui(); }
+function doCut(dt) {
+  const K = C.cut, s0 = seedX(cut.y, yaw, cut.sd, fruit.th); let ax = clamp(cut.sd * ptr.wx + cut.off, -.3, K.max), pen = s0 - ax;
+  let left = Math.min(Math.max(0, cut.y - ptr.wy), (cut.hit ? K.slideSpeed : K.speed) * dt), moved = 0; const was = cut.hit; cut.stuck = false; cut.hit = pen > -.004 && s0 > 0;
+  while (left > 0) {
+    const h = Math.min(.02, left), y = cut.y - h, s = seedX(y, yaw, cut.sd, fruit.th); pen = s - ax;
+    if (s > 0 && pen > -.004) cut.hit = true;
+    if (s > 0 && pen > K.slide) { cut.stuck = true; break; }
+    const goal = Math.max(ax, s, .01), nx = Math.max(clamp(goal, cut.kx - .035, cut.kx + .035), Math.min(s, .6));
+    cut.kx = nx; cut.y = y; left -= h; moved += h;
+    while (cut.i < N && yAt(cut.i) >= y) cut.arr[cut.i++] = nx;
+    if (y <= -1.27) return endCut();
+  }
+  if (cut.stuck) { const s = seedX(cut.y - .02, yaw, cut.sd, fruit.th); if (ax > cut.kx) cut.kx = Math.min(ax, cut.kx + dt * 2); cut.kx = Math.max(cut.kx, Math.min(s0, .6)); if (s > .6) cut.kx = Math.min(cut.kx, K.max); }
+  if (cut.hit && !was && time - (cut.t || -9) > .16) { cut.t = time; cut.hits = (cut.hits || 0) + 1; au.play('tok', 1, rand(.94, 1.06)); buzz(18); shake = 1; if (cut.hits < 3) pop(t.tok); }
+  const v = moved / dt; au.level('cut', Math.min(.5, v * .22), .8 + v * .1);
+  const nearS = s0 > 0 ? clamp(1 - (cut.kx - s0) / .1, 0, 1) : 0; au.level('scrape', v > .02 ? nearS * .55 : 0, .8 + v * .2);
+  if (cut.hit && v > .02 && time - (cut.b || 0) > .09) { cut.b = time; buzz(5); shake = Math.max(shake, .25); }
+}
+function endCut() {
+  const { sd, arr } = cut; while (cut.i < N) arr[cut.i++] = cut.kx;
+  const s = arr.slice(); for (let i = 1; i < N - 1; i++) arr[i] = Math.max((s[i - 1] + 2 * s[i] + s[i + 1]) / 4, seedX(yAt(i), yaw, sd, fruit.th));
+  const vol = volume(y => sample(arr, y), yaw, sd); fruit.vol += vol;
+  let gap = 0, n = 0; for (let y = -.8; y <= .8; y += .1) { gap += sample(arr, y) - seedX(y, yaw, sd, fruit.th); n++; }
+  const c = arr.map(x => x * sd); if (sd > 0) cR = c; else cL = c;
+  falls.push({ sd, c, t: 0, vol, m: arr.reduce((a, b) => a + b) / N }); pop(gap / n < C.cut.near && vol > fruit.ideal * .4 ? t.near : vol < fruit.ideal * .38 ? t.far : '');
+  au.quiet(); au.play('su', .8); buzz(10); cut = null; cutNo++; knife.a = 0; ptr.mode = ''; st = 'fall'; ui();
+}
+function lay() {
+  const f = falls.reduce((a, b) => b.vol > a.vol ? b : a); fruit.main = f; f.used = true;
+  cheek = new Cheek(f.c, yaw, f.sd); cheek.from = f; cheek.k = 0; st = 'lay'; view = VIEW.score; upload(true); ui();
+}
+
+// ---- 格子
+const live = () => stroke && stroke.pts.length > 1;
+function doScore(dt) {
+  const s = stroke, S = C.score; if (!s) return;
+  const p = s.pts[s.pts.length - 1], d = Math.hypot(ptr.wx - p[0], ptr.wy - p[1]), inn = cheek.inside(ptr.wx, ptr.wy);
+  s.v = mix(s.v, (d + s.rest) / dt * .999, 1 - Math.exp(-dt * 14)); s.rest = 0;
+  if (inn) s.on = true;
+  if (s.on && inn) {
+    const slow = clamp((Math.log(S.fast) - Math.log(Math.max(.02, s.v))) / (Math.log(S.fast) - Math.log(S.slow)), 0, 2.2), goal = Math.min(1.12, S.shallow + (S.deep - S.shallow) * slow);
+    s.d += (goal - s.d) * (1 - Math.exp(-dt / (S.follow * (goal > .9 ? 2.6 : 1)))); s.max = Math.max(s.max, s.d);
+    if (s.d >= S.tear) { torn = true; au.play('tear', 1); buzz([20, 30, 40]); pop(t.tear); s.pts.push([ptr.wx, ptr.wy, .97]); endStroke(); ptr.mode = ''; ui(); return; }
+  }
+  if (d > .02) s.pts.push([ptr.wx, ptr.wy, inn ? s.d : 0]); else p[2] = inn ? s.d : p[2];
+  au.level('cut', inn ? Math.min(.45, s.v * .14) : 0, .7 + s.v * .08); au.level('glow', inn && s.d > S.glow ? (s.d - S.glow) * .9 : 0, 1 + Math.max(0, s.d - S.glow) * 1.4);
+}
+function endStroke() {
+  au.quiet(); const s = stroke; stroke = null; if (!s) return;
+  const p = s.pts.filter(q => q[2] > 0); if (p.length < 2) return;
+  const a = p[0], b = p[p.length - 1]; if (Math.hypot(a[0] - b[0], a[1] - b[1]) < .45) { p.length && torn && ui(); return; }
+  const d = Math.min(.97, p.reduce((x, q) => x + q[2], 0) / p.length), l = makeLine(p, d);
+  // ほぼ同じ所をなぞったら、線を増やさずに深くする
+  const o = lines.find(o => [0, .5, 1].every(k => Math.abs(side(o, ...onLine(l, l.L * k))) < .075));
+  if (o) o.d = Math.min(.95, 1 - (1 - o.d) * (1 - d * .5)); else if (lines.length < C.score.maxLines) lines.push(l); else return;
+  au.play('su', .5, 1.3 - d * .5); buzz(6); cheek.lines = lines; cheek.build(); upload(true); ui();
+}
+// 線の光り方を、細い帯で重ねる
+function lineMesh() {
+  const v = [], ix = [], add = (p, q, w0, w1, g0, g1, a, z) => { let x = q[0] - p[0], y = q[1] - p[1]; const l = Math.hypot(x, y) || 1; x /= l; y /= l; const b = v.length / 9; for (const [r, w, g] of [[p, w0, g0], [q, w1, g1]]) for (const s of [1, -1]) v.push(r[0] - y * s * w, r[1] + x * s * w, z, 0, 0, 1, a, g, 4); ix.push(b, b + 1, b + 2, b + 2, b + 1, b + 3); };
+  const gl_ = d => smooth(C.score.glow - .1, C.score.glow + .08, d);
+  for (const l of lines) { const g = gl_(l.d); if (g < .05) continue; const n = 12; for (let i = 0; i < n; i++) { const p = onLine(l, mix(-.6, l.L + .6, i / n)), q = onLine(l, mix(-.6, l.L + .6, (i + 1) / n)); if (cheek.inside(...p) && cheek.inside(...q)) add(p, q, .012, .012, g, g, .55 * g, .014 + cheek.face(p[1])); } }
+  if (live()) for (let i = 1; i < stroke.pts.length; i++) { const p = stroke.pts[i - 1], q = stroke.pts[i]; if (!p[2] || !q[2]) continue; const hot = stroke.d > .9 ? 1 : .92; add(p, q, .008 + .02 * p[2], .008 + .02 * q[2], gl_(p[2]), gl_(q[2]), hot, .02 + cheek.face(p[1])); }
+  if (!ix.length) return false; mLine.set(new Float32Array(v), new Uint16Array(ix)); return true;
+}
+function upload(all) { mCheek.set(cheek.v, all ? cheek.ix : null); }
+
+// ---- 咲かせる
+function openUp() {
+  if (st !== 'score' || lines.length < C.score.minLines) return; au.play('tap', 1); st = 'push'; view = VIEW.push;
+  if (torn) { cheek.prepareDice(); upload(true); } ui();
+}
+function doPush(dt) {
+  if (push) {
+    const y = clamp(push.b + (push.y - ptr.y) / (vh * .3), 0, 1), v = (y - push.last) / dt; push.v = mix(push.v, v, 1 - Math.exp(-dt * 25)); push.last = y; push.to = y;
+    if (push.v > C.bloom.tooFast && !torn && time - (push.c || -9) > .12 && (push.n = push.n || 0) < 3) { push.c = time; push.n++; cheek.chip(); cheek.chips = push.n; }
+    cheek.b += (y * .82 - cheek.b) * (1 - Math.exp(-dt * 16));
+    if (y >= C.bloom.popAt && cheek.b > .5) bloom();
+  } else cheek.b += (0 - cheek.b) * (1 - Math.exp(-dt * 5));
+}
+function bloom() {
+  push = null; ptr.mode = ''; st = 'bloom'; popped = time; const d = clamp(cheek.meanDepth() / .85, 0, 1); cheek.to = .5 + .5 * d;
+  if (torn) { au.play('su', .6); for (let i = 0; i < 6; i++) setTimeout(() => au.play('poto', .5, rand(1.1, 1.7)), 350 + i * 90); }
+  else { cheek.kick(5.5 * (.4 + .6 * d)); glow = 1; au.play('purun', 1, 1.12 - .2 * d); setTimeout(() => au.play('chime', .55), 220); buzz([12, 40, 18, 50, 8]); }
+  view = VIEW.result; ui();
+}
+function finish() {
+  const r = clamp(fruit.vol / fruit.ideal, 0, 1), p = Math.round(r * 100), g = Math.round((1 - r) * fruit.g); res = { p, g }; count++; store.set('count', count); if (p > best) { best = p; store.set('best', p); }
+  st = 'result'; $('got').textContent = t.got.replace('{p}', p); $('left').textContent = g > 0 ? t.left.replace('{g}', g) : t.near; $('laugh').textContent = p < 70 ? t.laugh : ''; $('best').textContent = t.best.replace('{p}', best); shownAt = time; ui();
+}
+let shownAt = 0;
+
+// ---- 指
+const ptr = { id: null, x: 0, y: 0, x0: 0, y0: 0, wx: 0, wy: 0, mode: '' };
+const lift = () => PHONE && (st === 'turn') ? 26 : 0;
+function track(e) { ptr.x = e.clientX; ptr.y = e.clientY; const w = st === 'score' ? onFace(ptr.x, ptr.y) : onFront(ptr.x, ptr.y - lift()); ptr.wx = w[0]; ptr.wy = w[1]; }
+cv.addEventListener('pointerdown', e => {
+  if (ptr.id !== null || e.button) return; au.unlock(); ptr.id = e.pointerId; try { cv.setPointerCapture(e.pointerId); } catch { }
+  track(e); ptr.x0 = ptr.x; ptr.y0 = ptr.y; ptr.wy0 = ptr.wy; ptr.wx0 = ptr.wx; ptr.mode = ''; ghostAt = time + 7;
+  if (st === 'turn') { if (cut) { cut.off = cut.kx - cut.sd * ptr.wx; cut.offy = 0; ptr.mode = 'cut'; } else ptr.mode = 'wait'; }
+  else if (st === 'score' && cam.p > 1.3) { stroke = { pts: [[ptr.wx, ptr.wy, cheek.inside(ptr.wx, ptr.wy) ? .2 : 0]], v: 3, d: .3, max: 0, rest: 0, on: false }; ptr.mode = 'score'; }
+  else if (st === 'push') { push = { y: ptr.y, b: cheek.b / .82, last: cheek.b / .82, v: 0 }; ptr.mode = 'push'; }
+  else if (st === 'result') ptr.mode = 'look';
+});
+cv.addEventListener('pointermove', e => {
+  if (e.pointerId !== ptr.id) return; const px = ptr.x; track(e); const dx = ptr.x - ptr.x0, dy = ptr.y - ptr.y0;
+  if (ptr.mode === 'wait' && Math.hypot(dx, dy) > 9) {
+    if (Math.abs(dx) > Math.abs(dy)) ptr.mode = cutNo ? '' : 'turn';
+    else if (dy > 0) {
+      const sd = cutNo ? -falls[0].sd : ptr.wx0 < 0 ? -1 : 1;
+      if (sd * ptr.wx0 > -.12 && Math.abs(ptr.wx0) < .95 && ptr.wy0 > .1) { ptr.mode = 'cut'; startCut(sd, ptr.wx0); } else ptr.mode = '';
+    }
+  }
+  if (ptr.mode === 'turn') { yaw += (ptr.x - px) / Math.min(vw, 520) * 3.4; dirty = 2; if (!turned && Math.abs(Math.sin(yaw)) < .3) { turned = true; ui(); } }
+  if (ptr.mode === 'look') { spin += (ptr.x - px) * .009; }
+});
+const lose = e => {
+  if (e.pointerId !== ptr.id) return; ptr.id = null; const m = ptr.mode; ptr.mode = ''; au.quiet();
+  if (m === 'score') endStroke(); if (m === 'push') push = null;
+  if (m === 'turn' && !turned) { turned = true; ui(); }
+  if (m === 'look' && e.type === 'pointerup' && Math.hypot(ptr.x - ptr.x0, ptr.y - ptr.y0) < 10 && time - shownAt > .5) next();
+};
+cv.addEventListener('pointerup', lose); cv.addEventListener('pointercancel', lose);
+document.addEventListener('contextmenu', e => e.preventDefault()); document.addEventListener('gesturestart', e => e.preventDefault());
+
+// ---- 動き
+function update(dt) {
+  time += dt; let busy = ptr.id !== null;
+  shake *= Math.exp(-dt * 14); glow *= Math.exp(-dt * 2.2); if (shake > .01 || glow > .01) busy = true;
+  if (st === 'turn') {
+    if (ptr.mode === 'cut' && cut) doCut(dt);
+    const kx = cut ? cut.sd * cut.kx : knife.x, ky = cut ? cut.y : 2.2; knife.x = cut ? kx : knife.x; knife.y += (ky - knife.y) * (cut ? 1 : .1);
+    const want = fruit.seen ? 1 : 0; seedA += (want - seedA) * .1;
+  }
+  for (const f of falls) if (f.t < 1) { const o = f.t; f.t = Math.min(1, f.t + dt / .7); busy = true; if (o < .62 && f.t >= .62) { au.play('poto', .8); buzz(14); } }
+  if (st === 'fall' && falls[falls.length - 1].t >= .9) { if (cutNo < 2) { st = 'turn'; ui(); } else { busy = true; cy = Math.min(1, cy + dt / .9); if (cy >= 1) lay(); } }
+  if (st === 'lay') { busy = true; cheek.k = Math.min(1, cheek.k + dt / .75); core += dt * 2; if (cheek.k >= 1) { st = 'score'; ui(); } }
+  if (st === 'score' && ptr.mode === 'score') doScore(dt);
+  if (st === 'push' || st === 'bloom' || st === 'result') dish = Math.min(1, dish + dt / .5);
+  if (st === 'push') { busy = true; doPush(dt); }
+  if (st === 'bloom' || st === 'result') {
+    cheek.b += ((torn ? .15 : cheek.to) - cheek.b) * (1 - Math.exp(-dt * 13)); if (torn) cheek.dice = Math.min(1, cheek.dice + dt / 1.3);
+    if (st === 'bloom' && time - popped > 1.7) finish(); busy = true; if (ptr.mode !== 'look') spin += dt * .16;
+  }
+  if (st === 'title') { spin += dt * .2; busy = true; }
+  if (cheek && st !== 'lay' && st !== 'score') { const m = cheek.step(dt); if (m || torn && cheek.dice < 1 || cheek.poseB !== cheek.b || cheek.poseD !== cheek.dice) { cheek.poseB = cheek.b; cheek.poseD = cheek.dice; cheek.pose(); upload(); } }
+  // 待っている人にだけ、指の動きを見せる
+  const g = ptr.id === null && time > ghostAt && !document.querySelector('.sheet:not([hidden])') ? st === 'turn' ? (cut ? '' : cutNo ? 'cut' : turned ? 'cut' : 'turn') : st === 'score' ? (lines.length < 4 ? 'score' : '') : st === 'push' ? 'push' : '' : '';
+  if (($('ghost').dataset.g || '') !== g) { if (g) { $('ghost').dataset.g = g; $('ghost').style.setProperty('--gx', (cutNo ? -falls[0].sd : 1) * .2 * vh / 2 / cam.h * Math.min(1, 1) + 'px'); } else delete $('ghost').dataset.g; }
+  return busy;
+}
+
+// ---- 描く
+const sh = new Float32Array(12);
+function use(n) { const p = P[n]; gl.useProgram(p.p); return p.u; }
+function draw() {
+  gl.clear(gl.DEPTH_BUFFER_BIT); let u = use('room'); gl.disable(gl.DEPTH_TEST);
+  gl.uniform3fv(u.uEye, eye); gl.uniform3fv(u.uRt, rt); gl.uniform3fv(u.uUp, up); gl.uniform3fv(u.uFw, fw); gl.uniform2f(u.uTan, TAN * asp, TAN); gl.uniform1f(u.uTb, TB);
+  sh.fill(0); sh[2] = sh[6] = sh[10] = 1; const inHand = st === 'turn' || st === 'fall';
+  if (inHand) sh.set([0, .05, .62, .5], 0); else if (st === 'lay' || st === 'score') sh.set([mix(1.2 * cheek.from.sd, 0, ease(cheek.k)), 0, 1.02, .42], 0);
+  if (dish > 0) sh.set([dishX(), 0, 1.75, .45], 4);
+  falls.forEach(f => { if (!f.used) sh.set([f.sd * 2.5 * ease(f.t), -.5, 1.1, .4 * f.t], 8); });
+  gl.uniform4fv(u.uSh, sh); mRoom.draw(); gl.enable(gl.DEPTH_TEST);
+
+  if (st === 'turn' || st === 'fall' || st === 'lay') {
+    u = use('fruit'); gl.uniformMatrix4fv(u.uVP, false, VP); gl.uniform3fv(u.uEye, eye); gl.uniform1f(u.uGlow, 0); gl.uniform1f(u.uTh, fruit.th);
+    gl.uniform2f(u.uYaw, Math.cos(yaw), Math.sin(yaw));
+    const jit = shake * Math.sin(time * 90) * .012; let r = cR, l = cL;
+    if (cut) { const a = cut.arr.map((x, i) => cut.sd * (i < cut.i ? x : cut.kx)); if (cut.sd > 0) r = a; else l = a; }
+    gl.uniform1fv(u.uR, r); gl.uniform1fv(u.uLf, l); gl.uniform1f(u.uMode, cutNo ? 1 : 0); gl.uniform2f(u.uSeam, cut ? cut.sd : 0, 0); gl.uniform1f(u.uKy, cut ? cut.y : 9);
+    if (cut) { const k = cut.sd > 0 ? cL : cR; gl.uniform1fv(cut.sd > 0 ? u.uLf : u.uR, k); if (cutNo) { const a = (cut.sd > 0 ? r : l); gl.uniform1fv(cut.sd > 0 ? u.uR : u.uLf, a); } }
+    // 切っている途中の線では、まだ形を分けない
+    const cutting = cut && cutNo; gl.uniform1f(u.uMode, cutNo ? (cutting ? .8 : 1) : 0);
+    const cm = move(jit - core * core * 3 * (falls[1] ? falls[1].sd : 1) * -1, core * .3, -core * .6); const tm = cy ? mul(cm, rotY(-1.25 * falls[1].sd * ease(Math.min(1, cy * 1.6)))) : cm; gl.uniformMatrix4fv(u.uM, false, tm);
+    if (cutting) drawPartial(u, cm); else mFruit.draw();
+    gl.uniform2f(u.uSeam, 0, 0);
+    for (const f of falls) { if (f.used) continue; const e = ease(f.t), m = mul(move(f.sd * (.12 * smooth(0, .15, f.t) + 2.45 * e), (TB + .8) * e + Math.sin(f.t * Math.PI) * .1, -.5 * e), rotZ(-f.sd * Math.PI / 2 * smooth(.05, .75, f.t))); gl.uniform1f(u.uMode, f.sd > 0 ? 2 : 3); gl.uniform1fv(u.uR, f.sd > 0 ? f.c : cR); gl.uniform1fv(u.uLf, f.sd > 0 ? cL : f.c); gl.uniformMatrix4fv(u.uM, false, m); mFruit.draw(); }
+  }
+  u = use('lit'); gl.uniformMatrix4fv(u.uVP, false, VP); gl.uniform3fv(u.uEye, eye); gl.uniform1f(u.uGlow, glow); gl.uniform3f(u.uS, 1, 1, 1);
+  if (cheek) {
+    let y = TB + cheek.H0 + .02, m;
+    if (st === 'lay') { const e = ease(cheek.k), f = cheek.from; m = mul(move(f.sd * 2.5 * (1 - e), y + Math.sin(e * Math.PI) * .25, -.5 * (1 - e)), mul(rotY(-f.sd * Math.PI / 2 * (1 - e)), LAY)); }
+    else { const b = clamp(cheek.b, 0, 1), k = torn ? cheek.dice : 0; y = TB + mix(.02, .1, dish) + mix(cheek.H0 * (1 - b) , 0, k) + (torn ? .5 * ease(dish) * (1 - k) : 0); m = mul(move(0, y, 0), mul(rotY(spin), LAY)); }
+    gl.uniformMatrix4fv(u.uM, false, m); mCheek.draw(torn && cheek.dice > .12 ? cheek.fleshIx : mCheek.n);
+    if (st === 'score' && lineMesh()) { gl.enable(gl.BLEND); gl.uniform4f(u.uC, 1, 1, 1, 1); mLine.draw(); gl.disable(gl.BLEND); }
+  }
+  if (dish > 0) { gl.uniform4f(u.uC, .97, .98, .95, torn ? 0 : 1); gl.uniformMatrix4fv(u.uM, false, move(dishX(), TB + .06, 0)); (torn ? mBowl : mPlate).draw(); }
+  if (st === 'turn' && cut) { gl.uniformMatrix4fv(u.uM, false, mul(mul(move(knife.x + shake * Math.sin(time * 110) * .012, cut.y, .95), rotY(.13 * cut.sd)), move(0, 0, -.85))); mKnife.draw(); }
+  if (seedA > .02 && (st === 'turn' || st === 'fall')) {
+    gl.enable(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.enable(gl.CULL_FACE); gl.cullFace(gl.FRONT); gl.uniform4f(u.uC, 1, 1, 1, .62 * seedA); gl.uniform3f(u.uS, fruit.th, 1, 1); gl.uniformMatrix4fv(u.uM, false, cy ? mul(rotY(-1.25 * falls[1].sd * ease(Math.min(1, cy * 1.6))), rotY(yaw)) : rotY(yaw)); mSeed.draw(); gl.disable(gl.CULL_FACE); gl.enable(gl.DEPTH_TEST); gl.disable(gl.BLEND);
+  }
+}
+// 2回目を切っている間は、切り終えた側だけを平らにする
+function drawPartial(u, m) {
+  const sd = cut.sd; gl.uniform1f(u.uMode, 1); const a = cut.arr.map((x, i) => sd * (i < cut.i ? x : cut.kx));
+  gl.uniform1fv(sd > 0 ? u.uR : u.uLf, sd > 0 ? none() : noneL()); gl.uniformMatrix4fv(u.uM, false, m); gl.uniform2f(u.uSeam, 0, 0); mFruit.draw();
+  // 切れ目の線だけを重ねる
+  gl.uniform1f(u.uMode, 0); gl.uniform1fv(sd > 0 ? u.uR : u.uLf, a); gl.uniform2f(u.uSeam, sd, 0); gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(-1, -1);
+  gl.enable(gl.SCISSOR_TEST); const x = Math.round((onScreen(cut.kx * sd * .5)) * cv.width); sd > 0 ? gl.scissor(x, 0, cv.width - x, cv.height) : gl.scissor(0, 0, x, cv.height); mFruit.draw(); gl.disable(gl.SCISSOR_TEST); gl.disable(gl.POLYGON_OFFSET_FILL);
+}
+const onScreen = x => { const w = VP[3] * x + VP[15], X = VP[0] * x + VP[12]; return (X / w + 1) / 2; };
+const ease = k => k * k * (3 - 2 * k), dishX = () => 5 * (1 - ease(dish)) ** 2;
+
+let last = 0, slow = 0, seen = 0, frames = 0;
+function frame(now) {
+  requestAnimationFrame(frame); const raw = now - last; last = now; if (document.hidden) return;
+  const dt = clamp(raw / 1000, .001, .04), busy = update(dt), moving = camera(dt);
+  if (busy || moving || dirty > 0) { dirty--; draw(); frames++; if (raw < 100) { slow += (raw - slow) * .05; if (++seen > 50 && slow > 21 && ratio > C.render.minRatio) { ratio = Math.max(C.render.minRatio, ratio * .8); seen = 0; slow = 16; size(); } } }
+}
+
+// ---- 画面
+function toTitle() {
+  st = 'title'; view = VIEW.title; torn = false; fruit = { th: .15, seen: false }; const c = Float32Array.from({ length: N }, (_, i) => Math.max(.14, seedX(yAt(i), 0, 1, .15)));
+  cheek = new Cheek(c, 0, 1); let k = 0; const w = () => Math.sin(++k * 12.9) * .025;
+  for (const x of [-.56, -.28, 0, .28, .56]) cheek.lines.push(makeLine([[x + w(), -1.2], [x + w() * 2, 0], [x + w(), 1.2]], .92)); for (const y of [-.78, -.5, -.24, .04, .3, .57, .84]) cheek.lines.push(makeLine([[-1, y + w()], [0, y + w() * 2], [1, y + w()]], .92));
+  cheek.build(); cheek.b = cheek.to = 1; cheek.cells.forEach(c => c.b = 1); cheek.pose(); upload(true); dish = 1; falls = []; cut = null; lines = []; push = null; core = 0; ui();
+}
+function next() { au.play('tap', 1); newFruit(); }
+$('start').onclick = () => { au.unlock(); au.play('tap', 1); newFruit(); };
+$('next').onclick = next; $('open').onclick = openUp; $('home').onclick = () => { au.quiet(); au.play('tap', 1); toTitle(); };
+const setMute = m => { root.classList.toggle('off', m); $('snd').setAttribute('aria-pressed', !m); au.mute(m); store.set('mute', m ? 1 : ''); };
+$('snd').onclick = () => setMute(!root.classList.contains('off'));
+$('how').onclick = () => { $('help').hidden = false; $('help').firstElementChild.scrollTop = 0; $('help').querySelector('[data-close]').focus({ preventScroll: true }); };
+document.querySelectorAll('.sheet').forEach(s => s.addEventListener('click', e => { if (e.target === s || e.target.closest('[data-close]')) s.hidden = true; }));
+addEventListener('keydown', e => { if (e.key === 'Escape') document.querySelectorAll('.sheet').forEach(s => s.hidden = true); });
+$('pc').hidden = !matchMedia('(hover:hover) and (pointer:fine)').matches;
+$('share').onclick = async () => {
+  const url = shareUrl(), msg = t.say.replace('{p}', res.p) + ' #techgym';
+  if (PHONE && navigator.share) { try { await navigator.share({ text: msg, url }); return; } catch (e) { if (e.name === 'AbortError') return; } }
+  const m = encodeURIComponent(msg), w = encodeURIComponent(url), both = encodeURIComponent(msg + '\n' + url);
+  $('via').innerHTML = [['X', `https://twitter.com/intent/tweet?text=${m}&url=${w}`], ['LINE', `https://line.me/R/share?text=${both}`], ['WhatsApp', `https://wa.me/?text=${both}`], ['Facebook', `https://www.facebook.com/sharer/sharer.php?u=${w}`]].map(([n, h]) => `<a href="${h}" target="_blank" rel="noopener">${n}</a>`).join('') + '<button id="copy" style="grid-column:1/-1"></button>';
+  $('copy').textContent = t.copy; $('copy').onclick = async () => { try { await navigator.clipboard.writeText(msg + '\n' + url); $('copy').textContent = t.copied; } catch { $('copy').textContent = url; } };
+  $('sharer').hidden = false;
+};
+$('lang').innerHTML = names.map(([l, n]) => `<option value="${l}">${n}</option>`).join('');
+$('lang').onchange = e => { store.set('lang', e.target.value); setLang(e.target.value); };
+document.addEventListener('visibilitychange', () => { au.pause(document.hidden); last = performance.now(); });
+addEventListener('resize', size);
+
+// 言語別のページではその言語。最初のページでは、前に選んだ言語か端末の言語
+setLang(page !== 'ja' ? page : LANGS.includes(store.get('lang')) ? store.get('lang') : pick(navigator.languages));
+setMute(!!store.get('mute')); size(); if (SHOT) root.classList.add('shot'); toTitle(); requestAnimationFrame(frame);
+au.loadSounds(p => { $('start').textContent = `${t.load} ${Math.round(p * 100)}%`; }).catch(() => { }).then(() => { ready = true; $('start').disabled = false; $('start').textContent = t.start; });
+if (/[?&]debug/.test(location.search)) window.__m = { get s() { return { st, yaw, cut, lines, cheek, torn, fruit, res, frames, ratio, slow, cam }; }, set(f) { f({ setYaw: v => yaw = v, setCount: v => count = v }); }, seed: (y, sd) => seedX(y, yaw, sd, fruit.th), px: (x, y, z) => { const w = VP[3] * x + VP[7] * y + VP[11] * z + VP[15]; return [((VP[0] * x + VP[4] * y + VP[8] * z + VP[12]) / w + 1) / 2 * vw, (1 - (VP[1] * x + VP[5] * y + VP[9] * z + VP[13]) / w) / 2 * vh]; }, faceY, view: v => { Object.assign(VIEW.title, v); } };
