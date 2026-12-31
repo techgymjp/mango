@@ -1,7 +1,7 @@
 // 言語ごとのページを作る：node build.mjs
 import { readFileSync as rd, writeFileSync as wr, mkdirSync } from 'node:fs';
 import { LANGS, RTL, text } from './src/i18n.js';
-const MODS = ['config', 'shape', 'bloom', 'gl', 'audio', 'i18n'];
+const MODS = ['config', 'shape', 'bloom', 'gl', 'audio', 'i18n', 'tree', 'album'];
 const base = 'https://techgymjp.github.io/mango/', tpl = rd('src/page.html', 'utf8'), v = Date.now().toString(36);
 const url = l => l === 'ja' ? base : `${base}${l.toLowerCase()}/`;
 const esc = s => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');

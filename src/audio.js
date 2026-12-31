@@ -18,6 +18,8 @@ const jobs = {
   scrape: () => seam(high(low(mk(1.3, t => rnd() * (.35 + .65 * Math.max(0, sin(TAU * 27 * t + sin(TAU * 3 * t))))), .5), .25), 4000),
   glow: () => mk(1, t => .3 * (sin(TAU * 440 * t) + .5 * sin(TAU * 660 * t))),
   // 夏の朝の台所の曲。ガットギターの分散和音、カリンバの旋律、丸い低音、軽い振り物。16小節で一回り
+  // 木の画面の虫の声。「リーン、リーン」
+  bugs: () => { const L = 6 * SR, a = new Float32Array(L); for (const [at, f, g, len] of [[.1, 3950, .5, 1.1], [1.45, 3950, .55, 1.1], [2.8, 3950, .45, 1.1], [.9, 4420, .16, 1.5], [3.4, 4420, .2, 1.5], [4.3, 3950, .5, 1.1], [4.9, 3300, .10, .9]]) for (let i = 0; i < len * SR; i++) { const t = i / SR, u = t / len; a[(at * SR + i | 0) % L] += g * sin(PI * u) ** 1.3 * sin(TAU * f * t) * (.35 + .65 * (.5 + .5 * sin(TAU * 27 * t)) ** 2); } return a; },
   music: async () => {
     const beat = 60 / 92, bar = beat * 4, L = Math.round(bar * 16 * SR), a = new Float32Array(L), hz = m => 440 * 2 ** ((m - 69) / 12);
     let sd = 5; const r = () => (sd = sd * 16807 % 2147483647) / 1073741823.5 - 1;
@@ -56,7 +58,7 @@ export async function loadSounds(progress) {
 const loop = (n, v = 0) => { const s = cx.createBufferSource(), g = cx.createGain(); s.buffer = bufs[n]; s.loop = true; g.gain.value = v; s.connect(g); g.connect(master); s.start(); return { s, g }; };
 export function unlock() {
   if (!cx) return; if (cx.state !== 'running') cx.resume();
-  if (!music) { music = loop('music', 0); duck(1); for (const n of ['cut', 'scrape', 'glow']) loops[n] = loop(n); }
+  if (!music) { music = loop('music', 0); duck(1); for (const n of ['cut', 'scrape', 'glow', 'bugs']) loops[n] = loop(n); }
 }
 export function play(n, v = 1, rate = 1) { if (!music || muted) return; const s = cx.createBufferSource(), g = cx.createGain(); s.buffer = bufs[n]; s.playbackRate.value = rate; g.gain.value = v; s.connect(g); g.connect(master); s.start(); }
 export function level(n, v, rate) { const l = loops[n]; if (!l) return; if (l.last !== v) { l.g.gain.setTargetAtTime(v, cx.currentTime, .025); l.last = v; } if (rate) l.s.playbackRate.value = rate; }

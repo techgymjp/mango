@@ -124,7 +124,7 @@ export class Cheek {
   step(dt) {
     let move = 0; const n = Math.ceil(dt / .009), h = dt / n;
     for (const c of this.cells) {
-      const k = B.stiff * (1 - B.vary * c.seed) / (1 + c.h), d = B.damp * (.8 + .5 * c.seed);
+      const k = B.stiff * (this.soft ? C.soft.stiff : 1) * (1 - B.vary * c.seed) / (1 + c.h), d = B.damp * (.8 + .5 * c.seed);
       for (let i = 0; i < n; i++) {
         c.v += ((this.b - c.b) * k - c.v * d) * h; c.b += c.v * h;
         c.vx += (-c.tx * k - c.vx * d * .8) * h; c.tx += c.vx * h;

@@ -2,6 +2,8 @@ import { C } from './config.js';
 import { N, Y0, yAt, sample, clamp, mix, smooth, seedX, skinX, volume, ideal, fruitMesh, seedMesh, lathe, knifeMesh, boardMesh } from './shape.js';
 import { Cheek, makeLine, side, onLine } from './bloom.js';
 import { setup, sunView, mul, move, rotY, rotZ, LAY } from './gl.js';
+import { tree } from './tree.js';
+import { album } from './album.js';
 import * as au from './audio.js';
 import { names, text, pick, RTL, LANGS } from './i18n.js';
 
@@ -30,6 +32,7 @@ const { gl, P } = G, LIT = [3, 3, 3];
 const mFruit = G.mesh(fruitMesh(), [3, 3]), mSeed = G.mesh(seedMesh(), LIT), mKnife = G.mesh(knifeMesh(), LIT);
 const mPlate = G.mesh(lathe([[0, 0], [1.05, 0], [1.2, .02], [1.5, .1], [1.72, .15], [1.76, .14], [1.72, .1], [1.2, -.05], [0, -.05]]), LIT);
 const mBowl = G.mesh(lathe([[0, .04], [.5, .05], [.85, .2], [1.12, .5], [1.24, .82], [1.29, .83], [1.28, .78], [1.15, .42], [.8, .06], [.55, -.02], [0, -.02]]), LIT);
+tree.init(G); tree.load(store.get, store.set); album.load(store.get, store.set);
 const mBoard = G.mesh(boardMesh(1.82, 2.02, -1.256, .17), LIT), LP = sunView(-.7);
 const mCheek = G.mesh(null, [3, 3, 3, 2], true), mLine = G.mesh(null, LIT, true), mRoom = G.mesh({ v: new Float32Array([-1, -1, 3, -1, -1, 3]), ix: new Uint16Array([0, 1, 2]) }, [2]);
 cv.addEventListener('webglcontextlost', e => e.preventDefault()); cv.addEventListener('webglcontextrestored', () => location.reload());
@@ -40,7 +43,9 @@ function size() { vw = innerWidth; vh = innerHeight; cv.width = vw * ratio | 0; 
 
 // ---- カメラ
 const VIEW = {
-  title: { p: .62, y: TB + .55, w: 1.95, h: 2.9, up: -.12 },
+  view: { p: .72, y: TB + .5, w: 1.5, h: 2.2, up: -.05 },
+  tree: { p: .02, y: -.62, w: 1.42, h: 2.62, up: 0 },
+  title: { p: .62, y: TB + .55, w: 1.95, h: 2.9, up: -.16 },
   cut: { p: .2, y: 0, w: 1.62, h: 2.35, up: .1 },
   score: { p: 1.42, y: TB, w: 1.32, h: 2.05, up: 0 },
   push: { p: .78, y: TB + .5, w: 1.75, h: 2.5, up: 0 },
@@ -68,8 +73,10 @@ let count = +store.get('count') || 0, best = +store.get('best') || 0;
 const faceY = () => TB + cheek.H0 + .02;
 const none = () => new Float32Array(N).fill(9), noneL = () => new Float32Array(N).fill(-9);
 
-function newFruit() {
-  fruit = { th: count < C.seed.visibleFruits ? .15 : rand(...C.seed.thick), seen: count < C.seed.visibleFruits, g: rand(...C.weight) };
+let from = -1;                                     // 切っている実が、木の何番目か。市場の実は -1
+function newFruit(i = -1) {
+  from = i; au.level('bugs', 0); au.duck(1);
+  fruit = { soft: i >= 0, th: count < C.seed.visibleFruits ? .15 : rand(...C.seed.thick), seen: count < C.seed.visibleFruits, g: rand(...C.weight) };
   fruit.ideal = ideal(fruit.th); fruit.vol = 0;
   yaw = rand(.95, 1.9) * (Math.random() < .5 ? -1 : 1); cR = none(); cL = noneL(); cutNo = 0; cut = null; falls = []; cheek = null; lines = []; stroke = null; torn = false; push = null; popped = 0; spin = 0; spinV = 0; dish = 0; core = 0; cy = 0; turned = false; res = null; knife.a = 0; seedA = fruit.seen ? 1 : 0;
   st = 'turn'; view = VIEW.cut; ui();
@@ -78,9 +85,10 @@ const stage = () => ({ turn: cutNo || turned ? 1 : 0, fall: 1, lay: 2, score: 2,
 function hint(s) { if (lang === 'ja') s = s.replace(/。(?=.)/g, '。\n'); if ($('hint').textContent !== s) $('hint').textContent = s; $('hint').hidden = !s; }
 let ghostAt = 0;
 function ui() {
-  $('title').hidden = st !== 'title'; $('hud').hidden = st === 'title'; $('result').hidden = st !== 'result'; ghostAt = time + (count < 2 ? .5 : 6);
+  dirty = 3; $('title').hidden = st !== 'title'; $('dots').style.visibility = st === 'tree' || st === 'view' ? 'hidden' : ''; $('toTree').classList.toggle('has', tree.waiting() > 0); $('hud').hidden = st === 'title'; $('result').hidden = st !== 'result'; ghostAt = time + (count < 2 ? .5 : 6);
   const k = stage(); [...$('dots').children].forEach((d, i) => d.className = i < k ? 'ok' : i === k ? 'on' : '');
   $('open').hidden = !(st === 'score' && lines.length >= C.score.minLines);
+  if (st === 'tree') { hint(tree.waiting() ? t.take : tree.f.some(o => !o.net) ? t.net : t.wait); return; }
   if (st === 'turn') hint(cutNo ? t.h5 : turned ? t.h2 : t.h1); else if (st === 'score') hint(torn ? t.tear : t.h3); else if (st === 'push') hint(t.h4); else if (st !== 'title') hint('');
 }
 function pop(s) { const e = $('pop'); e.textContent = s; e.classList.remove('go'); void e.offsetWidth; e.classList.add('go'); }
@@ -89,7 +97,7 @@ function pop(s) { const e = $('pop'); e.textContent = s; e.classList.remove('go'
 function startCut(sd, x) { cut = { sd, y: Y0, c: cutNo ? null : null, i: 0, kx: clamp(sd * x, .02, C.cut.max), hit: false, stuck: false, off: 0, arr: new Float32Array(N).fill(.6) }; knife.a = 1; au.duck(.35, .12); au.play('su', .35, .9); ui(); }
 function doCut(dt) {
   const K = C.cut, s0 = seedX(cut.y, yaw, cut.sd, fruit.th); let ax = clamp(cut.sd * ptr.wx + cut.off, -.3, K.max), pen = s0 - ax;
-  let left = Math.min(Math.max(0, cut.y - ptr.wy), (cut.hit ? K.slideSpeed : K.speed) * dt), moved = 0; const was = cut.hit; cut.stuck = false; cut.hit = pen > -.004 && s0 > 0;
+  let left = Math.min(Math.max(0, cut.y - ptr.wy), (cut.hit ? K.slideSpeed : K.speed) * (fruit.soft ? C.soft.cut : 1) * dt), moved = 0; const was = cut.hit; cut.stuck = false; cut.hit = pen > -.004 && s0 > 0;
   while (left > 0) {
     const h = Math.min(.02, left), y = cut.y - h, s = seedX(y, yaw, cut.sd, fruit.th); pen = s - ax;
     if (s > 0 && pen > -.004) cut.hit = true;
@@ -116,7 +124,7 @@ function endCut() {
 }
 function lay() {
   const f = falls.reduce((a, b) => b.vol > a.vol ? b : a); fruit.main = f; f.used = true;
-  cheek = new Cheek(f.c, yaw, f.sd); cheek.from = f; cheek.k = 0; st = 'lay'; view = VIEW.score; upload(true); ui();
+  cheek = new Cheek(f.c, yaw, f.sd); cheek.soft = fruit.soft; cheek.from = f; cheek.k = 0; st = 'lay'; view = VIEW.score; upload(true); ui();
 }
 
 // ---- 格子
@@ -128,7 +136,7 @@ function doScore(dt) {
   if (inn) s.on = true;
   if (s.on && inn) {
     const slow = clamp((Math.log(S.fast) - Math.log(Math.max(.02, s.v))) / (Math.log(S.fast) - Math.log(S.slow)), 0, 2.2), goal = Math.min(1.12, S.shallow + (S.deep - S.shallow) * slow);
-    s.d += (goal - s.d) * (1 - Math.exp(-dt / (S.follow * (goal > .9 ? 2.6 : 1)))); s.max = Math.max(s.max, s.d);
+    s.d += (goal - s.d) * (1 - Math.exp(-dt / (S.follow * (fruit.soft ? C.soft.follow : 1) * (goal > .9 ? 2.6 : 1)))); s.max = Math.max(s.max, s.d);
     if (s.d >= S.tear) { torn = true; au.play('tear', 1); buzz([20, 30, 40]); pop(t.tear); s.pts.push([ptr.wx, ptr.wy, .97]); endStroke(); ptr.mode = ''; ui(); return; }
   }
   if (d > .02) s.pts.push([ptr.wx, ptr.wy, inn ? s.d : 0]); else p[2] = inn ? s.d : p[2];
@@ -162,7 +170,7 @@ function openUp() {
 function doPush(dt) {
   if (push) {
     const y = clamp(push.b + (push.y - ptr.y) / (vh * .3), 0, 1), v = (y - push.last) / dt; push.v = mix(push.v, v, 1 - Math.exp(-dt * 25)); push.last = y; push.to = y;
-    if (push.v > C.bloom.tooFast && !torn && time - (push.c || -9) > .12 && (push.n = push.n || 0) < 3) { push.c = time; push.n++; cheek.chip(); cheek.chips = push.n; }
+    if (push.v > (fruit.soft ? C.soft.tooFast : C.bloom.tooFast) && !torn && time - (push.c || -9) > (fruit.soft ? .05 : .12) && (push.n = push.n || 0) < (fruit.soft ? C.soft.chips : 3)) { push.c = time; push.n++; cheek.chip(); cheek.chips = push.n; }
     cheek.b += (y * .82 - cheek.b) * (1 - Math.exp(-dt * 16));
     if (y >= C.bloom.popAt && cheek.b > .5) bloom();
   } else cheek.b += (0 - cheek.b) * (1 - Math.exp(-dt * 5));
@@ -175,6 +183,8 @@ function bloom() {
 }
 function finish() {
   const r = clamp(fruit.vol / fruit.ideal, 0, 1), p = Math.round(r * 100), g = Math.round((1 - r) * fruit.g); res = { p, g }; count++; store.set('count', count); if (p > best) { best = p; store.set('best', p); }
+  $('sweet').textContent = fruit.soft ? t.sweet : ''; $('next').textContent = from >= 0 ? t.back : t.next; if (from >= 0) tree.take(from);
+  if (!torn) album.add(cheek, from >= 0);
   st = 'result'; $('got').textContent = t.got.replace('{p}', p); $('left').textContent = g > 0 ? t.left.replace('{g}', g) : t.near; $('laugh').textContent = p < 70 ? t.laugh : ''; $('best').textContent = t.best.replace('{p}', best); shownAt = time; ui();
 }
 let shownAt = 0;
@@ -186,10 +196,11 @@ function track(e) { ptr.x = e.clientX; ptr.y = e.clientY; const w = st === 'scor
 cv.addEventListener('pointerdown', e => {
   if (ptr.id !== null || e.button) return; au.unlock(); ptr.id = e.pointerId; try { cv.setPointerCapture(e.pointerId); } catch { }
   track(e); ptr.x0 = ptr.x; ptr.y0 = ptr.y; ptr.wy0 = ptr.wy; ptr.wx0 = ptr.wx; ptr.mode = ''; ghostAt = time + 7;
+  if (st === 'tree') { ptr.fi = tree.hit(toPx, ptr.x, ptr.y); ptr.mode = ptr.fi >= 0 ? 'fruit' : ''; }
   if (st === 'turn') { if (cut) { cut.off = cut.kx - cut.sd * ptr.wx; cut.offy = 0; ptr.mode = 'cut'; } else ptr.mode = 'wait'; }
   else if (st === 'score' && cam.p > 1.3) { stroke = { pts: [[ptr.wx, ptr.wy, cheek.inside(ptr.wx, ptr.wy) ? .2 : 0]], v: 3, d: .3, max: 0, rest: 0, on: false }; ptr.mode = 'score'; }
   else if (st === 'push') { push = { y: ptr.y, b: cheek.b / .82, last: cheek.b / .82, v: 0 }; ptr.mode = 'push'; }
-  else if (st === 'result') ptr.mode = 'look';
+  else if (st === 'result' || st === 'view') ptr.mode = 'look';
 });
 cv.addEventListener('pointermove', e => {
   if (e.pointerId !== ptr.id) return; const px = ptr.x; track(e); const dx = ptr.x - ptr.x0, dy = ptr.y - ptr.y0;
@@ -201,16 +212,51 @@ cv.addEventListener('pointermove', e => {
     }
   }
   if (ptr.mode === 'turn') { yaw += (ptr.x - px) / Math.min(vw, 520) * 3.4; dirty = 2; if (!turned && Math.abs(Math.sin(yaw)) < .3) { turned = true; ui(); } }
+  if (ptr.mode === 'fruit') { const o = tree.f[ptr.fi]; if (o && !o.net) o.up = clamp((ptr.y0 - ptr.y) / (vh * .16), 0, .97); if (o) o.v += (ptr.x - px) * .004; }
   if (ptr.mode === 'look') { spin += (ptr.x - px) * .009; }
 });
 const lose = e => {
   if (e.pointerId !== ptr.id) return; ptr.id = null; const m = ptr.mode; ptr.mode = ''; au.quiet();
-  if (m === 'score') endStroke(); if (m === 'push') push = null;
+  if (m === 'fruit') treeUp(e); if (m === 'score') endStroke(); if (m === 'push') push = null;
   if (m === 'turn' && !turned) { turned = true; ui(); }
-  if (m === 'look' && e.type === 'pointerup' && Math.hypot(ptr.x - ptr.x0, ptr.y - ptr.y0) < 10 && time - shownAt > .5) next();
+  if (m === 'look' && st === 'result' && e.type === 'pointerup' && Math.hypot(ptr.x - ptr.x0, ptr.y - ptr.y0) < 10 && time - shownAt > .5) next();
 };
 cv.addEventListener('pointerup', lose); cv.addEventListener('pointercancel', lose);
 document.addEventListener('contextmenu', e => e.preventDefault()); document.addEventListener('gesturestart', e => e.preventDefault());
+
+// ---- 自分の木
+const toPx = (x, y, z) => { const w = VP[3] * x + VP[7] * y + VP[11] * z + VP[15]; return [((VP[0] * x + VP[4] * y + VP[8] * z + VP[12]) / w + 1) / 2 * vw, (1 - (VP[1] * x + VP[5] * y + VP[9] * z + VP[13]) / w) / 2 * vh]; };
+function treeUp(e) {
+  const i = ptr.fi, o = tree.f[i], tap = Math.hypot(ptr.x - ptr.x0, ptr.y - ptr.y0) < 12; if (!o || st !== 'tree') return;
+  if (!o.net) { if (o.up > .6 && e.type === 'pointerup') { tree.cover(i); au.play('su', .6, .8); buzz(10); ui(); } else o.up = 0; return; }
+  if (!tap) return;
+  if (tree.fallen(o)) { au.play('tap', 1); fade(() => { newFruit(i); cam = { ...view }; }); }
+  // まだ付いている実に触れると、香りだけ分かる
+  else { o.v += .5; const r = tree.ripe(o); pop(r < .4 ? t.smell1 : r < .8 ? t.smell2 : t.smell3); }
+}
+let fading = false;
+function fade(f) { if (fading) return; fading = true; $('fade').classList.add('on'); setTimeout(() => { f(); $('fade').classList.remove('on'); fading = false; }, 230); }
+function toTree() { st = 'tree'; view = VIEW.tree; cam = { ...view }; cut = null; stroke = null; push = null; fruit = { th: .15, seen: false }; tree.open(); au.quiet(); au.duck(0, .5); au.level('bugs', .07); ui(); }
+
+// ---- 花の図鑑
+let shelf = false; const queue = new Set(); let watch;
+const day = e => new Date(e.t).toLocaleDateString(lang, { year: 'numeric', month: 'long', day: 'numeric' });
+function openAlbum(keep) {
+  shelf = true; $('album').hidden = false; if (keep) return; queue.clear(); watch?.disconnect();
+  $('none').hidden = album.a.length > 0; $('grid').textContent = ''; $('album').scrollTop = 0;
+  watch = new IntersectionObserver(l => l.forEach(x => { const b = x.target; if (!b.done) x.isIntersecting ? queue.add(b) : queue.delete(b); }), { root: $('album'), rootMargin: '200px' });
+  for (const e of [...album.a].reverse()) { const b = document.createElement('button'), c = document.createElement('canvas'); c.width = c.height = 260; b.append(c, day(e)); if (e.w) { const s = document.createElement('small'); s.textContent = t.tree; b.append(s); } b.e = e; b.cv = c; b.onclick = () => look(e); $('grid').append(b); watch.observe(b); }
+  $('shut').focus({ preventScroll: true });
+}
+function shutAlbum() { shelf = false; $('album').hidden = true; queue.clear(); }
+function flower(e) { st = 'view'; cheek = album.grow(e); fruit = { th: .15, seen: false, soft: !!e.w }; torn = false; falls = []; cut = null; lines = []; push = null; dish = 1; core = cy = 0; glow = 0; }
+function look(e) { au.play('tap', 1); flower(e); upload(true); spin = .3; view = VIEW.view; cam = { ...view }; shutAlbum(); ui(); hint(day(e)); }
+// 小さな絵は、見える所に来た時に1枚ずつ咲かせて写す
+function thumb() {
+  const b = queue.values().next().value; if (!b) return; queue.delete(b); b.done = true;
+  flower(b.e); upload(true); spin = .3; view = { p: .82, y: TB + .42, w: 1.34, h: 1.34, up: 0 }; cam = { ...view }; camera(0); draw();
+  const m = Math.min(cv.width, cv.height); b.cv.getContext('2d').drawImage(cv, (cv.width - m) / 2, (cv.height - m) / 2, m, m, 0, 0, 260, 260);
+}
 
 // ---- 動き
 function update(dt) {
@@ -231,20 +277,22 @@ function update(dt) {
     cheek.b += ((torn ? .15 : cheek.to) - cheek.b) * (1 - Math.exp(-dt * 13)); if (torn) cheek.dice = Math.min(1, cheek.dice + dt / 1.3);
     if (st === 'bloom' && time - popped > 1.7) finish(); busy = true; if (ptr.mode !== 'look') spin += dt * .16;
   }
-  if (st === 'title') { spin += dt * .2; busy = true; }
-  if (cheek && st !== 'lay' && st !== 'score') { const m = cheek.step(dt); if (m || torn && cheek.dice < 1 || cheek.poseB !== cheek.b || cheek.poseD !== cheek.dice) { cheek.poseB = cheek.b; cheek.poseD = cheek.dice; cheek.pose(); upload(); } }
+  if (st === 'title' || st === 'view') { if (ptr.mode !== 'look') spin += dt * .2; busy = true; }
+  if (st === 'tree') { busy = true; tree.step(dt, () => { au.play('poto', 1, .9); buzz([16, 60, 8]); pop(t.fell); ui(); }); }
+  if (cheek && st !== 'tree' && st !== 'lay' && st !== 'score') { const m = cheek.step(dt); if (m || torn && cheek.dice < 1 || cheek.poseB !== cheek.b || cheek.poseD !== cheek.dice) { cheek.poseB = cheek.b; cheek.poseD = cheek.dice; cheek.pose(); upload(); } }
   // 待っている人にだけ、指の動きを見せる
-  const g = ptr.id === null && time > ghostAt && !document.querySelector('.sheet:not([hidden])') ? st === 'turn' ? (cut ? '' : cutNo ? 'cut' : turned ? 'cut' : 'turn') : st === 'score' ? (lines.length < 4 ? 'score' : '') : st === 'push' ? 'push' : '' : '';
-  if (($('ghost').dataset.g || '') !== g) { if (g) { $('ghost').dataset.g = g; $('ghost').style.setProperty('--gx', (cutNo ? -falls[0].sd : 1) * .2 * vh / 2 / cam.h * Math.min(1, 1) + 'px'); } else delete $('ghost').dataset.g; }
+  const g = ptr.id === null && time > ghostAt && !document.querySelector('.sheet:not([hidden])') ? st === 'turn' ? (cut ? '' : cutNo ? 'cut' : turned ? 'cut' : 'turn') : st === 'score' ? (lines.length < 4 ? 'score' : '') : st === 'push' ? 'push' : st === 'tree' && !tree.waiting() && tree.f.some(o => !o.net) ? 'net' : '' : '';
+  if (($('ghost').dataset.g || '') !== g) { if (g) { $('ghost').dataset.g = g; const p = g === 'net' ? toPx(...tree.center(tree.f.findIndex(o => !o.net))) : 0; $('ghost').style.left = p ? p[0] + 'px' : ''; $('ghost').style.top = p ? p[1] + 'px' : ''; $('ghost').style.setProperty('--gx', (cutNo ? -falls[0].sd : 1) * .2 * vh / 2 / cam.h * Math.min(1, 1) + 'px'); } else delete $('ghost').dataset.g; }
   return busy;
 }
 
 // ---- 描く
 const sh = new Float32Array(12);
+const ONE = [[1, 1, 1], [1, 1, 1], [1, 1, 1]];
 let pass = 0;                                      // 1 は、太陽から見た影を描いている間
 function use(n) {
   const { p, u } = P[pass ? n + 'S' : n]; gl.useProgram(p); gl.uniformMatrix4fv(u.uVP, false, pass ? LP : VP);
-  if (!pass) { gl.uniform3fv(u.uEye, eye); gl.uniformMatrix4fv(u.uLP, false, LP); gl.uniform1f(u.uShOn, G.shadow ? 1 : 0); gl.uniform4fv(u.uSh, sh); gl.uniform1f(u.uGlow, 0); } return u;
+  if (!pass) { gl.uniform3fv(u.uEye, eye); gl.uniformMatrix4fv(u.uLP, false, LP); gl.uniform1f(u.uShOn, G.shadow ? 1 : 0); gl.uniform4fv(u.uSh, sh); gl.uniform1f(u.uGlow, 0); gl.uniform1f(u.uRipe, 1); gl.uniform1f(u.uSweet, fruit && fruit.soft ? 1 : 0); const l = st === 'tree' ? tree.light() : ONE; gl.uniform3fv(u.uSun, l[0]); gl.uniform3fv(u.uAmb, l[1]); gl.uniform3fv(u.uBgc, l[2]); } return u;
 }
 function draw() {
   if (G.shadow) { pass = 1; G.shadow.begin(); objects(); G.shadow.end(); pass = 0; }
@@ -254,11 +302,15 @@ function draw() {
   if (dish > 0) sh.set([dishX(), 0, 1.75, .45], 4);
   falls.forEach(f => { if (!f.used) sh.set([f.sd * 2.5 * ease(f.t), -.5, 1.1, .4 * f.t], 8); });
   // 手前から先に描き、隠れる所の計算を省く
+  if (st === 'tree') {
+    G.back.begin(); const u = use('sky'), a = vw / vh, b = 128 / 160; gl.uniform2f(u.uFit, Math.min(1, a / b), Math.min(1, b / a)); mRoom.draw(); G.back.end(); objects(); use('copy'); gl.depthFunc(gl.LEQUAL); mRoom.draw(); gl.depthFunc(gl.LESS); tree.drawNets(use, gl); return;
+  }
   G.back.begin(); const u = use('room');
   gl.uniform3fv(u.uRt, rt); gl.uniform3fv(u.uUp, up); gl.uniform3fv(u.uFw, fw); gl.uniform2f(u.uTan, TAN * asp, TAN); gl.uniform1f(u.uTb, TB - .17);
   mRoom.draw(); G.back.end(); objects(); use('copy'); gl.depthFunc(gl.LEQUAL); mRoom.draw(); gl.depthFunc(gl.LESS);
 }
 function objects() {
+  if (st === 'tree') return tree.draw(use, pass, gl, mFruit);
   let u;
 
   if (st === 'turn' || st === 'fall' || st === 'lay') {
@@ -303,9 +355,9 @@ const ease = k => k * k * (3 - 2 * k), dishX = () => 5 * (1 - ease(dish)) ** 2;
 
 let tick = false, last = 0, slow = 0, seen = 0, frames = 0;
 function frame(now) {
-  requestAnimationFrame(frame); const raw = now - last; last = now; if (document.hidden) return;
+  requestAnimationFrame(frame); const raw = now - last; last = now; if (document.hidden) return; if (shelf) return thumb();
   const dt = clamp(raw / 1000, .001, .04), busy = update(dt), moving = camera(dt);
-  const skip = PHONE && st === 'title' && (tick = !tick);        // 題名の画面は半分のコマ数で足りる
+  const skip = PHONE && (st === 'title' || st === 'tree' && ptr.id === null && !tree.f.some(o => o.vy)) && (tick = !tick);        // 題名の画面は半分のコマ数で足りる
   if (!skip && (busy || moving || dirty > 0)) { dirty--; draw(); frames++; if (raw < 100) { slow += (raw - slow) * .05; if (++seen > 50 && slow > 21 && ratio > C.render.minRatio && !/[?&]r=/.test(location.search)) { ratio = Math.max(C.render.minRatio, ratio * .8); seen = 0; slow = 16; size(); } else if (seen > 120 && slow > 26 && G.shadow) { G.shadow = null; seen = 0; } } }
 }
 
@@ -314,11 +366,14 @@ function toTitle() {
   st = 'title'; view = VIEW.title; torn = false; fruit = { th: .15, seen: false }; const c = Float32Array.from({ length: N }, (_, i) => Math.max(.14, seedX(yAt(i), 0, 1, .15)));
   cheek = new Cheek(c, 0, 1); let k = 0; const w = () => Math.sin(++k * 12.9) * .025;
   for (const x of [-.56, -.28, 0, .28, .56]) cheek.lines.push(makeLine([[x + w(), -1.2], [x + w() * 2, 0], [x + w(), 1.2]], .92)); for (const y of [-.78, -.5, -.24, .04, .3, .57, .84]) cheek.lines.push(makeLine([[-1, y + w()], [0, y + w() * 2], [1, y + w()]], .92));
-  cheek.build(); cheek.b = cheek.to = 1; cheek.cells.forEach(c => c.b = 1); cheek.pose(); upload(true); dish = 1; falls = []; cut = null; lines = []; push = null; core = 0; au.duck(1); ui();
+  cheek.build(); cheek.b = cheek.to = 1; cheek.cells.forEach(c => c.b = 1); cheek.pose(); upload(true); dish = 1; falls = []; cut = null; lines = []; push = null; core = 0; au.duck(1); au.level('bugs', 0); cam = { ...view }; ui();
 }
-function next() { au.play('tap', 1); newFruit(); }
+function next() { au.play('tap', 1); from >= 0 ? fade(toTree) : newFruit(); }
+$('toTree').onclick = () => { au.unlock(); au.play('tap', 1); fade(toTree); };
 $('start').onclick = () => { au.unlock(); au.play('tap', 1); newFruit(); };
-$('next').onclick = next; $('open').onclick = openUp; $('home').onclick = () => { au.quiet(); au.play('tap', 1); toTitle(); };
+$('next').onclick = next; $('open').onclick = openUp; $('toAlbum').onclick = () => { au.unlock(); au.play('tap', 1); openAlbum(); };
+$('shut').onclick = () => { au.play('tap', 1); shutAlbum(); toTitle(); };
+$('home').onclick = () => { if (st === 'view') { au.play('tap', 1); openAlbum(true); return; } au.quiet(); au.play('tap', 1); fade(toTitle); };
 const setMute = m => { root.classList.toggle('off', m); $('snd').setAttribute('aria-pressed', !m); au.mute(m); store.set('mute', m ? 1 : ''); };
 $('snd').onclick = () => setMute(!root.classList.contains('off'));
 $('how').onclick = () => { $('help').hidden = false; $('help').firstElementChild.scrollTop = 0; $('help').querySelector('[data-close]').focus({ preventScroll: true }); };
@@ -342,4 +397,4 @@ addEventListener('resize', size);
 setLang(page !== 'ja' ? page : LANGS.includes(store.get('lang')) ? store.get('lang') : pick(navigator.languages));
 setMute(!!store.get('mute')); size(); if (SHOT) root.classList.add('shot'); toTitle(); requestAnimationFrame(frame);
 au.loadSounds(p => { $('start').textContent = `${t.load} ${Math.round(p * 100)}%`; }).catch(() => { }).then(() => { ready = true; $('start').disabled = false; $('start').textContent = t.start; });
-if (/[?&]debug/.test(location.search)) window.__m = { G, bench(n) { const p = new Uint8Array(4), t = performance.now(); for (let i = 0; i < n; i++) { draw(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, p); } return (performance.now() - t) / n; }, get s() { return { st, yaw, cut, lines, cheek, torn, fruit, res, frames, ratio, slow, cam }; }, set(f) { f({ setYaw: v => yaw = v, setCount: v => count = v }); }, seed: (y, sd) => seedX(y, yaw, sd, fruit.th), px: (x, y, z) => { const w = VP[3] * x + VP[7] * y + VP[11] * z + VP[15]; return [((VP[0] * x + VP[4] * y + VP[8] * z + VP[12]) / w + 1) / 2 * vw, (1 - (VP[1] * x + VP[5] * y + VP[9] * z + VP[13]) / w) / 2 * vh]; }, faceY, view: v => { Object.assign(VIEW.title, v); } };
+if (/[?&]debug/.test(location.search)) window.__m = { G, tree, album, toPx, bench(n) { const p = new Uint8Array(4), t = performance.now(); for (let i = 0; i < n; i++) { draw(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, p); } return (performance.now() - t) / n; }, get s() { return { st, yaw, cut, lines, cheek, torn, fruit, res, frames, ratio, slow, cam }; }, set(f) { f({ setYaw: v => yaw = v, setCount: v => count = v }); }, seed: (y, sd) => seedX(y, yaw, sd, fruit.th), px: (x, y, z) => { const w = VP[3] * x + VP[7] * y + VP[11] * z + VP[15]; return [((VP[0] * x + VP[4] * y + VP[8] * z + VP[12]) / w + 1) / 2 * vw, (1 - (VP[1] * x + VP[5] * y + VP[9] * z + VP[13]) / w) / 2 * vh]; }, faceY, view: v => { Object.assign(VIEW.title, v); } };

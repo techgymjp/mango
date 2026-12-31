@@ -3,7 +3,8 @@
 const L3 = [-.42, .68, -.6];                       // 朝日の向き（奥の窓から）
 const COMMON = `precision highp float;
 uniform vec3 uEye;uniform float uGlow,uShOn;uniform sampler2D uN,uE,uSM,uWD;uniform mat4 uLP;uniform vec4 uSh[3];
-const vec3 L=vec3(-.4205,.6808,-.6007);const vec3 SUN=vec3(3.3,2.85,2.15);
+const vec3 L=vec3(-.4205,.6808,-.6007);uniform vec3 uSun,uAmb;uniform float uRipe,uSweet;
+#define SUN (vec3(3.3,2.85,2.15)*uSun)
 vec3 lin(vec3 c){return pow(c,vec3(2.2));}
 vec3 tone(vec3 c){c*=.92;c=(c*(2.51*c+.03))/(c*(2.43*c+.59)+.14);return pow(clamp(c,0.,1.),vec3(1./2.2));}
 float h2(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
@@ -21,8 +22,8 @@ vec3 env(vec3 r,float ro){
  float k=.05+ro*.6;
  if(r.z<0.){vec2 w=vec2(r.x/-r.z+.35,r.y/-r.z-.75);vec2 a=abs(w)-vec2(.55,.45);float f=smoothstep(k,-k,max(a.x,a.y));f*=mix(smoothstep(.0,.05,abs(w.x)),1.,min(1.,ro*4.));c+=vec3(5.2,4.9,4.2)*f;}
  else{vec2 w=vec2(r.x/max(r.z,.01)-.7,r.y/max(r.z,.01)-.9);vec2 a=abs(w)-vec2(.4,.5);c+=vec3(1.5,1.6,1.7)*smoothstep(k,-k,max(a.x,a.y));}
- return c;}
-vec3 amb(vec3 N){return mix(vec3(.42,.30,.19),vec3(.72,.80,.86),N.y*.5+.5);}
+ return c*uAmb;}
+vec3 amb(vec3 N){return mix(vec3(.42,.30,.19),vec3(.72,.80,.86),N.y*.5+.5)*uAmb;}
 float fres(vec3 N,vec3 V,float f0){return f0+(1.-f0)*pow(1.-clamp(dot(N,V),0.,1.),5.);}
 float blob(vec2 p){float o=1.;for(int i=0;i<3;i++){float d=length((p-uSh[i].xy)/uSh[i].z);o*=1.-uSh[i].w*smoothstep(1.15,.35,d);}return o;}
 // 皮：黄から赤への日焼け、細かな点、ろうのようなつや
@@ -33,6 +34,7 @@ vec3 skin(vec3 q,vec3 N,vec3 V,vec3 W){
  vec3 c=mix(lin(vec3(.96,.67,.16)),lin(vec3(.93,.42,.10)),smoothstep(0.,.45,b));
  c=mix(c,lin(vec3(.72,.12,.10)),smoothstep(.3,1.,b)*.93);
  c=mix(c,lin(vec3(.62,.64,.18)),smoothstep(.4,.9,n.g)*(1.-b)*.35);
+ if(uRipe<1.){vec3 gr=mix(lin(vec3(.36,.50,.20)),lin(vec3(.50,.36,.24)),smoothstep(.35,1.,b)*.75);c=mix(gr,c,smoothstep(0.,1.,uRipe+(n.r-.5)*.35*(1.-uRipe)));}
  c*=.93+.14*m.r;
  vec2 g=vec2(a*11.1408,q.y*17.),f=fract(g)-.5,id=floor(g);float r=h2(id+7.);vec2 o=vec2(h2(id+3.1),h2(id+9.7))-.5;
  float dt=smoothstep(1.,.45,length(f-o*.6)/(.05+.10*r*r))*step(.3,r);
@@ -40,7 +42,7 @@ vec3 skin(vec3 q,vec3 N,vec3 V,vec3 W){
  c=mix(c,lin(vec3(.35,.24,.12)),smoothstep(.17,.03,length(q.xz))*step(0.,q.y)*.85);
  N=normalize(N+vec3(m.b-.5,m.a-.5,n.b-.5)*.10);
  vec2 s=sun(W,N);float d=dot(N,L);
- vec3 l=SUN*max(d,0.)*s.x+amb(N)*.62+vec3(.42,.42,.44)*max(dot(N,V),0.);
+ vec3 l=SUN*max(d,0.)*s.x+amb(N)*.62+vec3(.42,.42,.44)*uAmb*max(dot(N,V),0.);
  vec3 out_=c*l;
  out_+=lin(vec3(.95,.45,.12))*SUN*.16*smoothstep(-.55,.25,d)*pow(1.-max(dot(N,V),0.),2.);
  vec3 R=reflect(-V,N);out_+=env(R,.24+.14*m.g)*fres(N,V,.035)*.60;
@@ -51,6 +53,7 @@ vec3 flesh(vec2 uv,float h,float e,vec3 N,vec3 V,vec3 W){
  vec4 n=texture2D(uN,t),m=texture2D(uN,uv*.45+h*.2),w=texture2D(uN,uv*1.7+h*.9);
  vec3 c=mix(lin(vec3(1.,.565,.08)),lin(vec3(.98,.43,.02)),clamp(h*.85+(m.r-.5)*.9,0.,1.));
  c*=.86+.28*n.r;c=mix(c,lin(vec3(1.,.70,.22)),smoothstep(.55,.85,n.g)*.30);
+ c*=mix(vec3(1.),vec3(1.,.80,.55),uSweet);
  N=normalize(N+vec3(n.b-.5,(w.b-.5)*.6,n.a-.5)*.30);
  vec2 s=sun(W,N);float d=dot(N,L),ao=mix(1.,.30,pow(h,.75));
  vec3 wr=clamp((vec3(d)+vec3(.55,.30,.06))/(1.+vec3(.55,.30,.06)),0.,1.);
@@ -103,6 +106,8 @@ void main(){vP=aP;vT=aT;vec4 w=uM*vec4(aP*uS,1.);vW=w.xyz;vN=mat3(uM)*aN;vD=aD;g
 void main(){vec3 V=normalize(uEye-vW),N=normalize(vN),c;float k=vD.z;
  if(k>2.5&&k<3.5){float f=texture2D(uN,vP.zy*vec2(1.3,.16)).g;c=mix(vec3(.93,.76,.44),vec3(1.,.93,.72),smoothstep(.3,.7,f))*(.74+.3*max(dot(N,V),0.));gl_FragColor=vec4(c,uC.a*(.72+.28*(1.-abs(dot(N,V)))));return;}
  if(k>3.5&&k<4.5){c=mix(vec3(.62,.22,.0),vec3(1.,.93,.45),vD.y);c=mix(c,vec3(.95,.10,.04),smoothstep(.93,1.,vD.x)*step(.93,vD.x));gl_FragColor=vec4(c,uC.a*vD.x);return;}
+ if(k>8.5&&k<9.5){vec2 g=vec2(vD.x*22.,vD.y*9.);float a=abs(fract(g.x+g.y)-.5),b=abs(fract(g.x-g.y)-.5),w=.075;float m=max(smoothstep(w+.05,w-.03,a),smoothstep(w+.05,w-.03,b));m=max(m,smoothstep(.04,.02,vD.y));float kn=smoothstep(.26,.10,a+b);
+  if(dot(N,V)<0.){N=-N;m*=.55;}c=vec3(.92,.90,.82)*(SUN*(.16+.30*max(dot(N,L),0.))+amb(N)*.6+.12*uAmb);gl_FragColor=vec4(tone(c),max(m,kn)*uC.a*.92);return;}
  if(k>.5&&dot(N,V)<0.)N=-N;
  if(k<.5)c=flesh(vT,vD.x,vD.y,N,V,vW);
  else if(k<1.5)c=skin(vec3(.35-vP.z*.4,vD.y*.9,vD.x*.9),N,V,vW);
@@ -113,6 +118,11 @@ void main(){vec3 V=normalize(uEye-vW),N=normalize(vN),c;float k=vD.z;
    c=al*(SUN*d*s.x*.72+amb(N)*.62*ao+.24*ao);c+=lin(vec3(1.,.62,.15))*.16*(1.-ao);ro=.05;}
   else if(k<5.5){float br=texture2D(uN,vec2(vP.y*3.,vP.z*.05)).g-.5;N=normalize(N+vec3(0.,br*.25,0.));R=reflect(-V,N);
    c=env(R,.22)*lin(vec3(.86,.88,.90))*.40+vec3(.07)+SUN*d*.05;c*=.9+.5*br;c=mix(c,vec3(.95),vD.x*vD.x*.55);f0=0.;}
+  else if(k>7.5&&k<8.5){float yg=step(5.,vD.y),t=vD.y-yg*10.;vec4 n=texture2D(uN,vP.xy*.5);float ve=smoothstep(.10,.03,abs(vD.x));float sv=.5+.5*sin((t*30.-abs(vD.x)*5.));
+   al=mix(lin(vec3(.19,.36,.12)),lin(vec3(.34,.50,.17)),n.r);al=mix(al,lin(vec3(.50,.34,.20)),yg*.7);al*=.88+.12*sv;al=mix(al,al*1.7+.02,ve*.6);
+   float bk=max(dot(-N,L),0.);c=al*(SUN*(d*.55*s.x+bk*.62*mix(.35,1.,s.x)*vec3(.9,1.15,.35))+amb(N)*.7+.16*uAmb);ro=.3;f0=.045;}
+  else if(k>9.5&&k<10.5){c=lin(uC.rgb)*(SUN*d*.5*s.x+amb(N)*.8+.2*uAmb);f0=0.;}
+  else if(k>10.5){vec4 n=texture2D(uN,vec2(vD.x,vP.x*.35)),m=texture2D(uN,vP.xy*vec2(.9,2.6));al=mix(lin(vec3(.24,.18,.13)),lin(vec3(.50,.43,.35)),n.r*.6+m.g*.5);N=normalize(N+vec3(m.b-.5,m.a-.5,n.b-.5)*.9);d=max(dot(N,L),0.);c=al*(SUN*d*s.x*.7+amb(N)*.75+.18*uAmb);f0=0.;}
   else if(k<6.5){float g=texture2D(uN,vec2(vP.x*4.+vP.y*3.,vP.z*.4)).r;al=mix(lin(vec3(.30,.17,.10)),lin(vec3(.50,.30,.18)),smoothstep(.3,.7,g));c=al*(SUN*d*.6+amb(N)*.8+.35);ro=.25;}
   else{vec4 w=texture2D(uWD,(vW.xz+vec2(0.,vW.y*(1.-N.y)))/4.3+.5);al=w.rgb*w.rgb;N=normalize(N+vec3(w.a-.5,0.,0.)*.12);R=reflect(-V,N);
    ao=blob(vW.xz);if(uShOn<.5)s.x=ao;c=al*(SUN*d*s.x*.82+(amb(N)*.62+.16)*ao);ro=.3;f0=.03*ao;}
@@ -141,6 +151,8 @@ void main(){vec3 d=normalize(uFw+uRt*vP.x*uTan.x+uUp*vP.y*uTan.y);
 };
 // 木目は最初に1回だけ描いて、絵として使い回す
 SRC.bake = [SRC.room[0], COMMON + 'varying vec2 vP;void main(){vec2 p=vP*2.15;vec3 al=wood(p);vec4 n=texture2D(uN,p*vec2(1.4,.12));vec2 cu=p*mat2(.94,.34,-.34,.94);al*=1.+.35*.35*smoothstep(.70,.80,texture2D(uN,cu*vec2(3.1,.045)+.4).g);gl_FragColor=vec4(sqrt(al),n.b);}'];
+// 果樹園の景色。時刻で色が変わる
+SRC.sky = [SRC.room[0], 'precision highp float;varying vec2 vP;uniform sampler2D uSK;uniform vec3 uBgc;uniform vec2 uFit;void main(){vec3 c=texture2D(uSK,vP*uFit*.5+.5).rgb;c=pow(c,vec3(2.2))*uBgc*1.15;c*=1.-.16*dot(vP,vP);c=(c*(2.51*c+.03))/(c*(2.43*c+.59)+.14);gl_FragColor=vec4(pow(c,vec3(1./2.2)),1.);}'];
 SRC.copy = [SRC.room[0], 'precision mediump float;varying vec2 vP;uniform sampler2D uBG;void main(){gl_FragColor=texture2D(uBG,vP*.5+.5);}'];
 for (const k of ['fruit', 'lit']) SRC[k + 'S'] = [SRC[k][0], 'precision mediump float;void main(){gl_FragColor=vec4(1.);}'];
 
@@ -167,16 +179,24 @@ function backdrop() {
   dot(98, 58, 10, '#8a9a5c'); x.fillStyle = '#b06f4a'; x.fillRect(93, 62, 11, 11); dot(17, 60, 8, '#c9963c'); x.fillStyle = '#c4a06a'; x.fillRect(12, 60, 9, 15);
   return c;
 }
+function orchard() {
+  const c = document.createElement('canvas'), W = c.width = 128, H = c.height = 160, x = c.getContext('2d'); let s = 29; const r = () => (s = s * 16807 % 2147483647) / 2147483647;
+  const g = x.createLinearGradient(0, 0, 0, H); [[0, '#dfeedd'], [.3, '#eef3d2'], [.55, '#c5d79a'], [.8, '#8aa862'], [1, '#62804a']].forEach(q => g.addColorStop(...q)); x.fillStyle = g; x.fillRect(0, 0, W, H);
+  const dot = (X, Y, R, col, a) => { const q = x.createRadialGradient(X, Y, 0, X, Y, R); q.addColorStop(0, col + a); q.addColorStop(.7, col + a); q.addColorStop(1, col + '00'); x.fillStyle = q; x.fillRect(X - R, Y - R, 2 * R, 2 * R); };
+  for (let i = 0; i < 60; i++) { const y = r() ** .7 * H; dot(r() * W, y, 6 + r() * 14, ['#6f9450', '#8fae62', '#56783f', '#a9c377'][i % 4], y < 60 ? '44' : '88'); }
+  for (let i = 0; i < 46; i++) dot(r() * W, r() * H * .75, 2 + r() * 6, ['#fbfbe0', '#fff7cf', '#e9f2b8'][i % 3], '77');
+  return c;
+}
 export function setup(cv, phone) {
   const o = { antialias: true, alpha: false, powerPreference: 'high-performance', preserveDrawingBuffer: /[?&]shot/.test(location.search) };
   const gl = cv.getContext('webgl', o); if (!gl) return null;
-  const P = {}, names = { fruit: ['aP', 'aN'], lit: ['aP', 'aN', 'aD', 'aT'], room: ['aP'], bake: ['aP'], copy: ['aP'] };
+  const P = {}, names = { fruit: ['aP', 'aN'], lit: ['aP', 'aN', 'aD', 'aT'], room: ['aP'], bake: ['aP'], sky: ['aP'], copy: ['aP'] };
   for (const k in SRC) {
     const p = gl.createProgram();
     SRC[k].forEach((s, i) => { const h = gl.createShader(i ? gl.FRAGMENT_SHADER : gl.VERTEX_SHADER); gl.shaderSource(h, `#define TAPS ${phone ? 5 : 10}\n` + s); gl.compileShader(h); if (!gl.getShaderParameter(h, gl.COMPILE_STATUS)) console.error(k, gl.getShaderInfoLog(h)); gl.attachShader(p, h); });
     names[k.replace('S', '')].forEach((n, i) => gl.bindAttribLocation(p, i, n)); gl.linkProgram(p); gl.useProgram(p);
     const u = {}; for (let i = 0, n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); i < n; i++) { const a = gl.getActiveUniform(p, i).name.replace('[0]', ''); u[a] = gl.getUniformLocation(p, a); }
-    gl.uniform1i(u.uN, 0); gl.uniform1i(u.uE, 1); gl.uniform1i(u.uSM, 2); gl.uniform1i(u.uBG, 4); gl.uniform1i(u.uWD, 5);
+    gl.uniform1i(u.uN, 0); gl.uniform1i(u.uE, 1); gl.uniform1i(u.uSM, 2); gl.uniform1i(u.uBG, 4); gl.uniform1i(u.uWD, 5); gl.uniform1i(u.uSK, 6);
     P[k] = { p, u };
   }
   gl.enable(gl.DEPTH_TEST); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
@@ -184,6 +204,7 @@ export function setup(cv, phone) {
   tex(0, gl.REPEAT, gl.LINEAR_MIPMAP_LINEAR, gl.LINEAR, () => { const { d, S } = noiseTexture(); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, S, S, 0, gl.RGBA, gl.UNSIGNED_BYTE, d); gl.generateMipmap(gl.TEXTURE_2D); });
   const an = gl.getExtension('EXT_texture_filter_anisotropic'); if (an) { gl.activeTexture(gl.TEXTURE0); gl.texParameterf(gl.TEXTURE_2D, an.TEXTURE_MAX_ANISOTROPY_EXT, phone ? 2 : 8); }
   tex(1, gl.CLAMP_TO_EDGE, gl.LINEAR, gl.LINEAR, () => { gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, backdrop()); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); });
+  tex(6, gl.CLAMP_TO_EDGE, gl.LINEAR, gl.LINEAR, () => { gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, orchard()); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); });
   // 影の地図。使えない端末では影なしで動かす
   let shadow = null;
   if (gl.getExtension('WEBGL_depth_texture')) {
@@ -224,4 +245,5 @@ export const move = (x, y, z) => new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0,
 export const rotY = a => { const c = Math.cos(a), s = Math.sin(a); return new Float32Array([c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, 0, 0, 0, 1]); };
 export const rotZ = a => { const c = Math.cos(a), s = Math.sin(a); return new Float32Array([c, s, 0, 0, -s, c, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]); };
 // 切り身の座標（右, 奥, 上）を世界へ
+export const scale = s => new Float32Array([s, 0, 0, 0, 0, s, 0, 0, 0, 0, s, 0, 0, 0, 0, 1]);
 export const LAY = new Float32Array([1, 0, 0, 0, 0, 0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1]);
