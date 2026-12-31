@@ -67,14 +67,16 @@ const VIEW = {
 // 屋台では、上に注文の札が並ぶので、少し下げて写す
 let shop = null;
 const fit = v => ({ ...v, w: v.w * V.zoom, h: v.h * V.zoom * (shop ? 1.12 : 1), up: shop ? v === VIEW.cut ? .3 : .2 : v.up });
+// 横長の画面では、花を左、文字とボタンを右に置く
+const wide = v => vw > vh && !SHOT ? { ...v, w: v.w * 1.9, h: 2.3, up: 0, sx: .5 } : v;
 const TAN = Math.tan(.29); let view = VIEW.title, cam = { ...view }, eye = [0, 0, 5], rt, up, fw, VP, asp = 1;
 function camera(dt) {
   const k = 1 - Math.exp(-dt * 5.5); let m = 0;
-  for (const q in view) { const d = view[q] - cam[q]; m = Math.max(m, Math.abs(d)); cam[q] += d * k; }
+  for (const q of ['p', 'y', 'w', 'h', 'up', 'sx']) { cam[q] ||= 0; const d = (view[q] || 0) - cam[q]; m = Math.max(m, Math.abs(d)); cam[q] += d * k; }
   asp = vw / vh; const dist = Math.max(cam.w / (TAN * asp), cam.h / TAN), s = Math.sin(cam.p), c = Math.cos(cam.p);
   fw = [0, -s, -c]; up = [0, c, -s]; rt = [1, 0, 0];
   const sh = cam.up * dist * TAN;
-  eye = [0, cam.y + s * dist + up[1] * sh, c * dist + up[2] * sh];
+  eye = [cam.sx * dist * TAN * asp, cam.y + s * dist + up[1] * sh, c * dist + up[2] * sh];
   const n = 1, f = 60, pr = new Float32Array([1 / (TAN * asp), 0, 0, 0, 0, 1 / TAN, 0, 0, 0, 0, (f + n) / (n - f), -1, 0, 0, 2 * f * n / (n - f), 0]);
   const V = new Float32Array([1, up[0], -fw[0], 0, 0, up[1], -fw[1], 0, 0, up[2], -fw[2], 0, -eye[0], -(up[1] * eye[1] + up[2] * eye[2]), fw[1] * eye[1] + fw[2] * eye[2], 1]);
   VP = mul(pr, V); return m > .002;
@@ -105,8 +107,9 @@ function newFruit(i = -1, k = 'apple', d = null) {
 const stage = () => ({ turn: cutNo || turned ? 1 : 0, fall: 1, lay: 2, score: 2, push: 3, bloom: 3, result: 4, gnaw: 4 })[st];
 function hint(s) { if (lang === 'ja') s = s.replace(/。(?=.)/g, '。\n'); if ($('hint').textContent !== s) $('hint').textContent = s; $('hint').hidden = !s; }
 let ghostAt = 0;
-function ui() {
-  dirty = 3; banner(); $('mend').hidden = true; $('title').hidden = st !== 'title'; $('dots').hidden = !!shop; $('clock').hidden = $('orders').hidden = !shop || st === 'result'; $('dots').style.visibility = st === 'tree' || st === 'view' || st === 'gnaw' ? 'hidden' : ''; $('toTree').classList.toggle('has', tree.waiting() > 0); $('hud').hidden = st === 'title'; $('result').hidden = st !== 'result'; ghostAt = time + (count < 2 ? .5 : 6);
+function ui() { draft(); clear(); }
+function draft() {
+  dirty = 3; root.dataset.st = st; banner(); $('mend').hidden = true; $('title').hidden = st !== 'title'; $('dots').hidden = !!shop; $('clock').hidden = $('orders').hidden = !shop || st === 'result'; $('dots').style.visibility = st === 'tree' || st === 'view' || st === 'gnaw' ? 'hidden' : ''; $('toTree').classList.toggle('has', tree.waiting() > 0); $('hud').hidden = st === 'title'; $('result').hidden = st !== 'result'; ghostAt = time + (count < 2 ? .5 : 6);
   const k = stage(); [...$('dots').children].forEach((d, i) => d.className = i < k ? 'ok' : i === k ? 'on' : '');
   const asis = !shop && !lines.length;
   $('open').hidden = !(st === 'score' && (lines.length >= C.score.minLines || asis)); $('open').className = asis ? 'soft' : 'big'; $('open').textContent = asis ? t.asis : shop && shop.q[0] === 'dice' ? t.dice : t.open;
@@ -114,13 +117,21 @@ function ui() {
   if (st === 'tree') { hint(tree.waiting() ? t.take : tree.f.some(o => !o.net) ? t.net : t.wait); return; }
   if (st === 'turn') hint(cutNo ? t.h5 : turned ? t.h2 : t.h1); else if (st === 'score') hint(torn ? t.tear : t.h3); else if (st === 'push') hint(t.h4); else if (st !== 'title') hint('');
 }
+// 案内文や注文の札が実に重なる小さい画面では、実を下げ、入りきらなければ小さく写す
+function clear() {
+  if (cut || st !== 'turn' && st !== 'score') return; const v = view = { ...fit(st === 'turn' ? VIEW.cut : VIEW.score) }, c0 = cam;
+  const low = Math.max(...['hint', 'orders'].map(i => $(i).hidden ? 0 : $(i).getBoundingClientRect().bottom)) + (st === 'turn' ? 22 : 10), end = vh - (st === 'turn' ? 14 : 100);
+  const ends = st === 'turn' ? [[0, Y0, 0], [0, -1.27, 0]] : [[0, faceY(), -1.2], [0, faceY(), 1.2]];
+  for (let i = 0; i < 6; i++) { cam = { ...v }; camera(0); const [a, b] = ends.map(p => toPx(...p)[1]); if (a >= low - 1) break; const k = Math.max(1, (b - a) / (end - low)); v.w *= k; v.h *= k; if (k < 1.01) v.up += (low - a) / (vh / 2); }
+  cam = c0; camera(0);
+}
 function pop(s) { const e = $('pop'); e.textContent = s; e.classList.remove('go'); void e.offsetWidth; e.classList.add('go'); }
 
 // ---- おろす
 function startCut(sd, x) { cut = { sd, y: Y0, c: cutNo ? null : null, i: 0, kx: clamp(sd * x, .02, V.max), hit: false, stuck: false, off: 0, arr: new Float32Array(N).fill(.6) }; knife.a = 1; au.duck(.35, .12); au.play('su', .35, .9); ui(); }
 function doCut(dt) {
-  const K = C.cut, s0 = seedX(cut.y, yaw, cut.sd, fruit.th, fruit.tw); let ax = clamp(cut.sd * ptr.wx + cut.off, -.3, V.max), pen = s0 - ax;
-  let left = Math.min(Math.max(0, cut.y - ptr.wy), (cut.hit ? K.slideSpeed : K.speed) * fruit.cut * dt), moved = 0; const was = cut.hit; cut.stuck = false; cut.hit = pen > -.004 && s0 > 0;
+  const K = C.cut, s0 = seedX(cut.y, yaw, cut.sd, fruit.th, fruit.tw); let ax = clamp((cut.auto ? cut.ax : cut.sd * ptr.wx) + cut.off, -.3, V.max), pen = s0 - ax; const wy = cut.auto ? -9 : ptr.wy;
+  let left = Math.min(Math.max(0, cut.y - wy), (cut.hit ? K.slideSpeed : K.speed) * fruit.cut * dt), moved = 0; const was = cut.hit; cut.stuck = false; cut.hit = pen > -.004 && s0 > 0;
   while (left > 0) {
     const h = Math.min(.02, left), y = cut.y - h, s = seedX(y, yaw, cut.sd, fruit.th, fruit.tw); pen = s - ax;
     if (s > 0 && pen > -.004) cut.hit = true;
@@ -130,6 +141,7 @@ function doCut(dt) {
     while (cut.i < N && yAt(cut.i) >= y) cut.arr[cut.i++] = nx;
     if (y <= -1.27) return endCut();
   }
+  if (cut.stuck && cut.auto) cut.off += Math.max(0, pen) + K.miss;      // 指がない時は、種から余分に離れて先へ進む
   if (cut.stuck) { const s = seedX(cut.y - .02, yaw, cut.sd, fruit.th, fruit.tw); if (ax > cut.kx) cut.kx = Math.min(ax, cut.kx + dt * 2); cut.kx = Math.max(cut.kx, Math.min(s0, V.max - .02)); if (s > V.max - .02) cut.kx = Math.min(cut.kx, V.max); }
   if (cut.hit && !was && time - (cut.t || -9) > .16) { cut.t = time; cut.hits = (cut.hits || 0) + 1; au.play('tok', 1, rand(.94, 1.06)); buzz(18); shake = 1; if (cut.hits < 3) pop(t.tok); }
   const v = moved / dt; au.level('cut', Math.min(.5, v * .22), .8 + v * .1);
@@ -161,7 +173,7 @@ function doScore(dt) {
   if (s.on && inn) {
     const slow = clamp((Math.log(S.fast) - Math.log(Math.max(.02, s.v))) / (Math.log(S.fast) - Math.log(S.slow)), 0, 2.2), goal = Math.min(1.12, S.shallow + (S.deep - S.shallow) * (slow + (shop ? C.stall.depth : 0)));
     s.d += (goal - s.d) * (1 - Math.exp(-dt / (S.follow * fruit.follow * (goal > .9 ? 2.6 : 1)))); s.max = Math.max(s.max, s.d);
-    if (s.d >= S.tear) { torn = true; tornAt = time; au.play('tear', 1); buzz([20, 30, 40]); pop(t.tear); s.pts.push([ptr.wx, ptr.wy, .97]); endStroke(); ptr.mode = ''; ui(); if (shop) dice(); return; }
+    if (s.d >= S.tear) { torn = true; tornAt = time; au.play('tear', 1); buzz([20, 30, 40]); if (shop) pop(t.tear); s.pts.push([ptr.wx, ptr.wy, .97]); endStroke(); ptr.mode = ''; ui(); if (shop) dice(); return; }
   }
   if (d > .02) for (const [x, y, i] of way) s.pts.push([x, y, i ? s.d : 0]); else p[2] = inn ? s.d : p[2];
   au.level('cut', inn ? Math.min(.45, s.v * .14) : 0, .7 + s.v * .08); au.level('glow', inn && s.d > S.glow ? (s.d - S.glow) * .9 : 0, 1 + Math.max(0, s.d - S.glow) * 1.4);
@@ -189,7 +201,7 @@ function upload(all) { mCheek.set(cheek.v, all ? cheek.ix : null); }
 // ---- 咲かせる
 // 三枚おろし：切れ目を入れず、2枚とも皿に並べる
 function fillet() {
-  const f = falls.find(f => f !== cheek.from), k = new Cheek(f.c, yaw, f.sd); mCheek2.set(k.v, k.ix); fil = k; cheek.to = 0; stroke = null; ptr.mode = ''; st = 'bloom'; popped = time; au.play('poto', .7); setTimeout(() => au.play('poto', .6, 1.15), 160); view = fit(VIEW.result); ui();
+  const f = falls.find(f => f !== cheek.from), k = new Cheek(f.c, yaw, f.sd); mCheek2.set(k.v, k.ix); fil = k; cheek.to = 0; stroke = null; ptr.mode = ''; st = 'bloom'; popped = time; au.play('poto', .7); setTimeout(() => au.play('poto', .6, 1.15), 160); view = wide(fit(VIEW.result)); ui();
 }
 function dice() { stroke = null; torn = true; cheek.prepareDice(); upload(true); bloom(); }
 function openUp() {
@@ -209,7 +221,7 @@ function bloom() {
   push = null; ptr.mode = ''; st = 'bloom'; popped = time; const d = clamp(cheek.meanDepth() / .85, 0, 1); cheek.to = .5 + .5 * d;
   if (torn) { au.play('su', .6); for (let i = 0; i < 6; i++) setTimeout(() => au.play('poto', .5, rand(1.1, 1.7)), 350 + i * 90); }
   else { cheek.kick(5.5 * (.4 + .6 * d)); glow = 1; au.duck(.25, .03); setTimeout(() => au.duck(1, .7), 900); au.play('purun', 1, 1.12 - .2 * d); setTimeout(() => au.play('chime', .55), 220); buzz([12, 40, 18, 50, 8]); }
-  view = fit(VIEW.result); ui();
+  view = wide(fit(VIEW.result)); ui();
 }
 function finish() {
   const r = clamp(fruit.vol / fruit.ideal, 0, 1), p = Math.round(r * 100), g = Math.round((1 - r) * fruit.g); res = { p, g }; count++; store.set('count', count); const best = Math.max(p, +store.get(bestKey(fruit.k)) || 0); store.set(bestKey(fruit.k), best); let dayBest = 0;
@@ -235,7 +247,7 @@ function doBite(first) {
   if (core2.bite(eye[0] + d[0] * k, -(eye[2] + d[2] * k), C.gnaw.bite)) { mFlesh.set(core2.v); au.play('su', .4, rand(1.5, 1.9)); au.play('tap', .35, rand(.7, .9)); buzz(9); shake = .8; dirty = 3; }
   if (core2.left() < C.gnaw.done) { core2.clear(); mFlesh.set(core2.v); ptr.mode = ''; gnawed = true; au.play('chime', .6); buzz([10, 30, 10]); pop(t.clean); setTimeout(() => { if (st === 'gnaw') endGnaw(); }, 1100); }
 }
-function endGnaw() { st = 'result'; core2 = null; view = fit(VIEW.result); cam = { ...view }; $('gnaw').hidden = true; if (gnawed) $('left').textContent = t.clean; shownAt = time; ui(); }
+function endGnaw() { st = 'result'; core2 = null; view = wide(fit(VIEW.result)); cam = { ...view }; $('gnaw').hidden = true; if (gnawed) $('left').textContent = t.clean; shownAt = time; ui(); }
 
 // ---- 屋台：60秒で、注文の皿を出す
 const DISH = ['flower', 'fillet', 'dice'], plates = {};
@@ -262,7 +274,7 @@ function serve() {
 }
 function endShop() {
   const n = shop.n, b = Math.max(n, +store.get('best.stall') || 0); store.set('best.stall', b); au.quiet(); au.play('chime', .7); buzz([12, 40, 18]);
-  const s = shop; toTitle(); shop = s; ptr.mode = ''; view = VIEW.result; cam = { ...view }; st = 'result'; res = { n, say: t.says.replace('{n}', n), big: t.plates.replace('{n}', n) };
+  const s = shop; toTitle(); shop = s; ptr.mode = ''; view = wide(VIEW.result); cam = { ...view }; st = 'result'; res = { n, say: t.says.replace('{n}', n), big: t.plates.replace('{n}', n) };
   $('got').textContent = t.shopend.replace('{n}', n); $('left').textContent = $('laugh').textContent = $('sweet').textContent = ''; $('best').textContent = t.shopbest.replace('{n}', b); $('next').textContent = t.again; $('gnaw').hidden = true; shownAt = time; ui();
 }
 function tickShop(s) {
@@ -278,7 +290,7 @@ cv.addEventListener('pointerdown', e => {
   if (ptr.id !== null || e.button) return; au.unlock(); ptr.id = e.pointerId; try { cv.setPointerCapture(e.pointerId); } catch { }
   track(e); ptr.x0 = ptr.x; ptr.y0 = ptr.y; ptr.wy0 = ptr.wy; ptr.wx0 = ptr.wx; ptr.mode = ''; ghostAt = time + 7;
   if (st === 'tree') { ptr.fi = tree.hit(toPx, ptr.x, ptr.y); ptr.mode = ptr.fi >= 0 ? 'fruit' : ''; }
-  if (st === 'turn') { if (cut) { cut.off = cut.kx - cut.sd * ptr.wx; cut.offy = 0; ptr.mode = 'cut'; } else ptr.mode = 'wait'; }
+  if (st === 'turn') { if (cut) { cut.auto = false; cut.off = cut.kx - cut.sd * ptr.wx; cut.offy = 0; ptr.mode = 'cut'; } else ptr.mode = 'wait'; }
   else if (st === 'score' && cam.p > 1.3) { if (!torn) before = lines.map(l => ({ ...l })); stroke = { pts: [[ptr.wx, ptr.wy, cheek.inside(ptr.wx, ptr.wy) ? .2 : 0]], v: 3, d: .3, max: 0, rest: 0, on: false }; ptr.mode = 'score'; }
   else if (st === 'push') { push = { y: ptr.y, b: cheek.b / .82, last: cheek.b / .82, v: 0 }; ptr.mode = 'push'; }
   else if (st === 'result' || st === 'view') ptr.mode = 'look';
@@ -299,7 +311,7 @@ cv.addEventListener('pointermove', e => {
   if (ptr.mode === 'look') { spin += (ptr.x - px) * .009; }
 });
 const lose = e => {
-  if (e.pointerId !== ptr.id) return; ptr.id = null; const m = ptr.mode; ptr.mode = ''; au.quiet();
+  if (e.pointerId !== ptr.id) return; ptr.id = null; const m = ptr.mode; ptr.mode = ''; au.quiet(); if (m === 'cut' && cut && e.type === 'pointerup') { cut.ax = cut.sd * ptr.wx; cut.auto = true; }   // 指を離しても、刃は最後まで下りる
   if (m === 'fruit') treeUp(e); if (m === 'score') { if (e.type === 'pointerup' && stroke) { track(e); doScore(clamp((performance.now() - last) / 1000, .004, .05)); } endStroke(); } if (m === 'push') push = null;
   if (m === 'turn' && !turned) { turned = true; ui(); }
   if (m === 'look' && st === 'result' && e.type === 'pointerup' && Math.hypot(ptr.x - ptr.x0, ptr.y - ptr.y0) < 10 && time - shownAt > .5) next();
@@ -364,7 +376,7 @@ function update(dt) {
   time += dt; let busy = ptr.id !== null;
   shake *= Math.exp(-dt * 14); glow *= Math.exp(-dt * 2.2); if (shake > .01 || glow > .01) busy = true;
   if (st === 'turn') {
-    if (ptr.mode === 'cut' && cut) doCut(dt);
+    if (cut && (ptr.mode === 'cut' || cut.auto)) { doCut(dt); busy = true; }
     const kx = cut ? cut.sd * cut.kx : knife.x, ky = cut ? cut.y : 2.2; knife.x = cut ? kx : knife.x; knife.y += (ky - knife.y) * (cut ? 1 : .1);
     const want = fruit.seen ? 1 : 0; seedA += (want - seedA) * .1;
   }
@@ -470,7 +482,7 @@ function frame(now) {
 // ---- 画面
 function toTitle() {
   kind('apple'); shop = day = fil = core2 = null;
-  st = 'title'; view = VIEW.title; torn = false; fruit = { th: .15, tw: 0, seen: false }; const c = Float32Array.from({ length: N }, (_, i) => Math.max(.14, seedX(yAt(i), 0, 1, .15)));
+  st = 'title'; view = wide(VIEW.title); torn = false; fruit = { th: .15, tw: 0, seen: false }; const c = Float32Array.from({ length: N }, (_, i) => Math.max(.14, seedX(yAt(i), 0, 1, .15)));
   cheek = new Cheek(c, 0, 1); let k = 0; const w = () => Math.sin(++k * 12.9) * .025;
   for (const x of [-.56, -.28, 0, .28, .56]) cheek.lines.push(makeLine([[x + w(), -1.2], [x + w() * 2, 0], [x + w(), 1.2]], .92)); for (const y of [-.78, -.5, -.24, .04, .3, .57, .84]) cheek.lines.push(makeLine([[-1, y + w()], [0, y + w() * 2], [1, y + w()]], .92));
   cheek.build(); cheek.b = cheek.to = 1; cheek.cells.forEach(c => c.b = 1); cheek.pose(); upload(true); dish = 1; falls = []; cut = null; lines = []; push = null; core = 0; au.duck(1); au.level('bugs', 0); cam = { ...view }; ui();
@@ -535,7 +547,7 @@ $('share').onclick = async () => {
 $('lang').innerHTML = names.map(([l, n]) => `<option value="${l}">${n}</option>`).join('');
 $('lang').onchange = e => { store.set('lang', e.target.value); setLang(e.target.value); };
 document.addEventListener('visibilitychange', () => { if (NATIVE && document.hidden && !ads.showing) pause(); au.pause(document.hidden || paused || ads.showing); last = performance.now(); });
-addEventListener('resize', size);
+addEventListener('resize', () => { size(); if (st === 'title') view = wide(VIEW.title); else if (st === 'bloom' || st === 'result') view = wide(fit(VIEW.result)); clear(); });
 
 // 言語別のページではその言語。最初のページでは、前に選んだ言語か端末の言語
 setLang(page !== 'ja' ? page : LANGS.includes(store.get('lang')) ? store.get('lang') : pick(navigator.languages));
