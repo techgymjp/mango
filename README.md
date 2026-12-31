@@ -25,7 +25,7 @@
 - `main` に push すると `.github/workflows/android.yml` が APK を作り、上のリリースに載せる
 - GitHub Secrets に `ANDROID_KEYSTORE_BASE64`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD` を登録すると、Google Play 用の署名付き AAB（`mango-release-aab`）もできる。鍵とパスワードは、リポジトリに入れない
 - 手元で作る：`npm ci` → `node build.mjs` → `npm run android:sync` → `npm run android:open`
-- アプリだけの機能（共有、戻るボタン）：`src/native.js`、`src/main.js`。ストアの素材と掲載文：`docs/store/`
+- アプリだけの機能（共有、戻るボタン）：`src/native.js`、`src/main.js`。ストアの素材と掲載文：`docs/store/`（掲載文を直したら `node scripts/check-listings.mjs` で確かめて `listings.json` を作り直す。登録と申請は techgymjp/play-publisher の Actions）
 
 ### 「落ちました」の知らせ（アプリだけ）
 

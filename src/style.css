@@ -82,3 +82,5 @@ button:focus-visible,select:focus-visible,a:focus-visible{outline:3px solid var(
 #title .foot{margin-top:clamp(8px,4vh,40px);margin-bottom:auto}#result .card{margin-block:auto;max-height:100%;overflow:auto}
 [data-st=result] #hud .bar{width:calc(50% - 18px);margin-right:auto}}
 @media(min-aspect-ratio:1001/1000) and (max-height:480px){#title .big{min-height:46px;padding-block:6px}#title .foot,#title .row{gap:7px}#title .soft{min-height:40px}#result .card{padding:12px 18px}#got{font-size:21px}#result .card p{line-height:1.3}#gnaw{margin-top:8px;min-height:42px}#result .row{margin-top:8px}#result .big,#result .soft{min-height:44px;font-size:16px;padding-block:6px}}
+/* ウルドゥー語の書体（ナスタアリーク体）は背が高いので、行を広く取る */
+:lang(ur) body,:lang(ur) #title h1,:lang(ur) h2{font-family:"Noto Naskh Arabic",system-ui,sans-serif}:lang(ur) #title h1{line-height:1.7;margin-top:3vh}:lang(ur) h2,:lang(ur) #got,:lang(ur) .grid button,:lang(ur) .sheet li b{line-height:1.8}:lang(ur) #orders div{line-height:1.6}
