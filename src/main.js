@@ -152,7 +152,7 @@ function lay() {
 const live = () => stroke && stroke.pts.length > 1;
 function doScore(dt) {
   const s = stroke, S = C.score; if (!s) return;
-  const p = s.pts[s.pts.length - 1], d = Math.hypot(ptr.wx - p[0], ptr.wy - p[1]), inn = cheek.inside(ptr.wx, ptr.wy);
+  const p = s.pts[s.pts.length - 1], d = Math.hypot(ptr.wx - p[0], ptr.wy - p[1]), n = Math.max(1, Math.ceil(d / .08)), way = Array.from({ length: n }, (_, i) => { const k = (i + 1) / n, x = mix(p[0], ptr.wx, k), y = mix(p[1], ptr.wy, k); return [x, y, cheek.inside(x, y)]; }), inn = way.some(q => q[2]);   // 指が速くても、通った所を飛ばさない
   s.v = mix(s.v, (d + s.rest) / dt * .999, 1 - Math.exp(-dt * 14)); s.rest = 0;
   if (inn) s.on = true;
   if (s.on && inn) {
@@ -160,7 +160,7 @@ function doScore(dt) {
     s.d += (goal - s.d) * (1 - Math.exp(-dt / (S.follow * fruit.follow * (goal > .9 ? 2.6 : 1)))); s.max = Math.max(s.max, s.d);
     if (s.d >= S.tear) { torn = true; au.play('tear', 1); buzz([20, 30, 40]); pop(t.tear); s.pts.push([ptr.wx, ptr.wy, .97]); endStroke(); ptr.mode = ''; ui(); if (shop) dice(); return; }
   }
-  if (d > .02) s.pts.push([ptr.wx, ptr.wy, inn ? s.d : 0]); else p[2] = inn ? s.d : p[2];
+  if (d > .02) for (const [x, y, i] of way) s.pts.push([x, y, i ? s.d : 0]); else p[2] = inn ? s.d : p[2];
   au.level('cut', inn ? Math.min(.45, s.v * .14) : 0, .7 + s.v * .08); au.level('glow', inn && s.d > S.glow ? (s.d - S.glow) * .9 : 0, 1 + Math.max(0, s.d - S.glow) * 1.4);
 }
 function endStroke() {
@@ -297,7 +297,7 @@ cv.addEventListener('pointermove', e => {
 });
 const lose = e => {
   if (e.pointerId !== ptr.id) return; ptr.id = null; const m = ptr.mode; ptr.mode = ''; au.quiet();
-  if (m === 'fruit') treeUp(e); if (m === 'score') endStroke(); if (m === 'push') push = null;
+  if (m === 'fruit') treeUp(e); if (m === 'score') { if (e.type === 'pointerup' && stroke) { track(e); doScore(clamp((performance.now() - last) / 1000, .004, .05)); } endStroke(); } if (m === 'push') push = null;
   if (m === 'turn' && !turned) { turned = true; ui(); }
   if (m === 'look' && st === 'result' && e.type === 'pointerup' && Math.hypot(ptr.x - ptr.x0, ptr.y - ptr.y0) < 10 && time - shownAt > .5) next();
 };
