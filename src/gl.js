@@ -3,7 +3,7 @@
 const L3 = [-.42, .68, -.6];                       // 朝日の向き（奥の窓から）
 const COMMON = `precision highp float;
 uniform vec3 uEye;uniform float uGlow,uShOn;uniform sampler2D uN,uE,uSM,uWD;uniform mat4 uLP;uniform vec4 uSh[3];
-const vec3 L=vec3(-.4205,.6808,-.6007);uniform vec3 uSun,uAmb;uniform float uRipe,uSweet;
+const vec3 L=vec3(-.4205,.6808,-.6007);uniform vec3 uSun,uAmb;uniform float uRipe,uSweet;uniform vec3 uK[7];
 #define SUN (vec3(3.3,2.85,2.15)*uSun)
 vec3 lin(vec3 c){return pow(c,vec3(2.2));}
 vec3 tone(vec3 c){c*=.92;c=(c*(2.51*c+.03))/(c*(2.43*c+.59)+.14);return pow(clamp(c,0.,1.),vec3(1./2.2));}
@@ -31,9 +31,9 @@ vec3 skin(vec3 q,vec3 N,vec3 V,vec3 W){
  float a=atan(q.z,q.x);vec2 uv=vec2(a*.6366,q.y);
  vec4 n=texture2D(uN,uv*.5+.13),m=texture2D(uN,vec2(a*1.2732,q.y*2.));
  float b=smoothstep(-.42,.80,q.y*.42+q.x*.42+q.z*.3+(n.r-.5)*.55+(m.g-.5)*.10);
- vec3 c=mix(lin(vec3(.96,.67,.16)),lin(vec3(.93,.42,.10)),smoothstep(0.,.45,b));
- c=mix(c,lin(vec3(.72,.12,.10)),smoothstep(.3,1.,b)*.93);
- c=mix(c,lin(vec3(.62,.64,.18)),smoothstep(.4,.9,n.g)*(1.-b)*.35);
+ vec3 c=mix(uK[0],uK[1],smoothstep(0.,.45,b));
+ c=mix(c,uK[2],smoothstep(.3,1.,b)*.93);
+ c=mix(c,uK[3],smoothstep(.4,.9,n.g)*(1.-b)*.35);
  if(uRipe<1.){vec3 gr=mix(lin(vec3(.36,.50,.20)),lin(vec3(.50,.36,.24)),smoothstep(.35,1.,b)*.75);c=mix(gr,c,smoothstep(0.,1.,uRipe+(n.r-.5)*.35*(1.-uRipe)));}
  c*=.93+.14*m.r;
  vec2 g=vec2(a*11.1408,q.y*17.),f=fract(g)-.5,id=floor(g);float r=h2(id+7.);vec2 o=vec2(h2(id+3.1),h2(id+9.7))-.5;
@@ -44,14 +44,14 @@ vec3 skin(vec3 q,vec3 N,vec3 V,vec3 W){
  vec2 s=sun(W,N);float d=dot(N,L);
  vec3 l=SUN*max(d,0.)*s.x+amb(N)*.62+vec3(.42,.42,.44)*uAmb*max(dot(N,V),0.);
  vec3 out_=c*l;
- out_+=lin(vec3(.95,.45,.12))*SUN*.16*smoothstep(-.55,.25,d)*pow(1.-max(dot(N,V),0.),2.);
+ out_+=uK[4]*SUN*.16*smoothstep(-.55,.25,d)*pow(1.-max(dot(N,V),0.),2.);
  vec3 R=reflect(-V,N);out_+=env(R,.24+.14*m.g)*fres(N,V,.035)*.60;
  return out_;}
 // 果肉：光がしみ込み、薄い所ほど明るく透ける
 vec3 flesh(vec2 uv,float h,float e,vec3 N,vec3 V,vec3 W){
  vec2 t=mix(uv*vec2(1.5,.3),vec2((uv.x+uv.y)*.55,h*.5+uv.x*.3),smoothstep(.02,.1,h));
  vec4 n=texture2D(uN,t),m=texture2D(uN,uv*.45+h*.2),w=texture2D(uN,uv*1.7+h*.9);
- vec3 c=mix(lin(vec3(1.,.565,.08)),lin(vec3(.98,.43,.02)),clamp(h*.85+(m.r-.5)*.9,0.,1.));
+ vec3 c=mix(uK[5],uK[6],clamp(h*.85+(m.r-.5)*.9,0.,1.));
  c*=.86+.28*n.r;c=mix(c,lin(vec3(1.,.70,.22)),smoothstep(.55,.85,n.g)*.30);
  c*=mix(vec3(1.),vec3(1.,.80,.55),uSweet);
  N=normalize(N+vec3(n.b-.5,(w.b-.5)*.6,n.a-.5)*.30);
@@ -85,13 +85,13 @@ void main(){vec3 p=vec3(aP.x*uYaw.x+aP.z*uYaw.y,aP.y,-aP.x*uYaw.y+aP.z*uYaw.x);
  if(uMode>1.5){if(uMode<2.5){vF=r-p.x;p.x=max(p.x,r);vS=-1.;}else{vF=p.x-l;p.x=min(p.x,l);}vA=9.;vB=9.;}
  else if(uMode>.5){vF=max(p.x-r,l-p.x);vS=p.x>0.?1.:-1.;p.x=clamp(p.x,l,r);}
  vP=p;vQ=aP;vec4 w=uM*vec4(p,1.);vW=w.xyz;vN=mat3(uM)*n;gl_Position=uVP*w;}`,
-  COMMON + `uniform mat4 uM;uniform vec2 uYaw;uniform float uKy,uTh,uMode;uniform vec2 uSeam;
+  COMMON + `uniform mat4 uM;uniform vec2 uYaw;uniform float uKy,uTh,uMode;uniform vec2 uSd;uniform vec2 uSeam;
 varying vec3 vW,vN,vQ,vP;varying float vF,vA,vB,vS;
 void main(){vec3 V=normalize(uEye-vW),N=normalize(vN),c;
  if(vF>0.){N=mat3(uM)*vec3(vS,0.,0.);
   c=flesh(vP.zy,0.,0.,N,V,vW);
   vec3 s=vec3(vP.x*uYaw.x-vP.z*uYaw.y,vP.y,vP.x*uYaw.y+vP.z*uYaw.x);
-  float q=pow(abs(s.x)/uTh,2.)+pow(abs(s.z)/.66,2.)+pow(abs(s.y)/.98,2.4);
+  float q=pow(abs(s.x)/uTh,2.)+pow(abs(s.z)/uSd.x,2.)+pow(abs(s.y)/uSd.y,2.4);
   float fib=texture2D(uN,vP.zy*vec2(2.6,.25)).g;
   c=mix(c,(amb(N)*.8+.7)*lin(vec3(.95,.84,.60))*(.65+.7*fib),smoothstep(2.1,.95,q)*.8);
   c=mix(c,c*vec3(1.,.8,.45),smoothstep(.05,.0,vF)*.6);

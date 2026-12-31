@@ -1,13 +1,15 @@
 import { C } from './config.js';
-const { thin: T, wide: W, tall: H } = C.fruit;
+const H = C.tall; let K = C.kinds.apple, T = K.thin, W = K.wide;
+// これから扱う品種を決める。以下の計算は、すべてこの品種の形になる
+export function setKind(k) { K = C.kinds[k]; T = K.thin; W = K.wide; }
 export const N = 24, Y0 = 1.3;                 // 切り口の記録点（上から下へ）
 export const yAt = i => Y0 - i / (N - 1) * 2 * Y0;
 export const clamp = (x, a, b) => x < a ? a : x > b ? b : x;
 export const mix = (a, b, t) => a + (b - a) * t;
 export const smooth = (a, b, x) => { x = clamp((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); };
 
-const R2 = y => { const t = y / H; return Math.max(0, 1 - t * t) * (1 + .1 * t) ** 2; };
-const shift = y => { const t = y / H; return t < 0 ? .13 * t * t : -.05 * t * t; };
+const R2 = y => { const t = y / H; return Math.max(0, 1 - t * t) * ((1 + .1 * t) * (t < 0 ? 1 - K.tip * t * t : 1)) ** 2; };
+const shift = y => { const t = y / H; return t < 0 ? K.low * t * t : -K.top * t * t; };
 
 export function sample(c, y) {
   const f = clamp((Y0 - y) / (2 * Y0) * (N - 1), 0, N - 1.001), i = f | 0;
@@ -23,10 +25,10 @@ export function skinX(y, z, yaw, side) {
 }
 // 種の表面までの横の距離（side 側）
 export function seedX(y, yaw, side, thick) {
-  const t = Math.abs(y / C.seed.tall);
+  const t = Math.abs(y / K.seedH);
   if (t >= 1) return -1;
   const r = Math.sqrt(1 - t ** 2.4);
-  return r * Math.hypot(thick * Math.cos(yaw), C.seed.wide * Math.sin(yaw)) + side * shift(y) * Math.sin(yaw);
+  return r * Math.hypot(thick * Math.cos(yaw), K.seedW * Math.sin(yaw)) + side * shift(y) * Math.sin(yaw);
 }
 export function volume(c, yaw, side) {
   let v = 0; const n = 44;
@@ -55,8 +57,8 @@ export const fruitMesh = () => grid(56, 92, (p, q) => {
 });
 // 以下は共通の頂点形式：位置3 向き3 補助2 種別1
 export const seedMesh = () => grid(20, 32, (p, q) => {
-  const t = Math.cos(p * Math.PI), a = q * 2 * Math.PI, r = Math.sqrt(1 - Math.abs(t) ** 2.4), y = t * C.seed.tall;
-  return [Math.cos(a) * r, y, Math.sin(a) * r * C.seed.wide + shift(y), Math.cos(a) * r, t * .3, Math.sin(a) * r * .4, 0, 0, 3];
+  const t = Math.cos(p * Math.PI), a = q * 2 * Math.PI, r = Math.sqrt(1 - Math.abs(t) ** 2.4), y = t * K.seedH;
+  return [Math.cos(a) * r, y, Math.sin(a) * r * K.seedW + shift(y), Math.cos(a) * r, t * .3, Math.sin(a) * r * .4, 0, 0, 3];
 });
 export const lathe = prof => grid(prof.length - 1, 80, (p, q) => {
   const i = Math.round(p * (prof.length - 1)), a = q * 2 * Math.PI, P = prof[Math.max(0, i - 1)], Q = prof[Math.min(prof.length - 1, i + 1)];

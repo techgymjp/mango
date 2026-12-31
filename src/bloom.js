@@ -45,7 +45,7 @@ const area = p => { let a = 0; p.forEach((q, i) => { const r = p[(i + 1) % p.len
 
 export class Cheek {
   constructor(cut, yaw, sd) {
-    this.cut = cut; this.yaw = yaw; this.sd = sd; this.lines = []; this.b = 0; this.bv = 0; this.dice = 0;
+    this.cut = cut; this.yaw = yaw; this.sd = sd; this.lines = []; this.b = 0; this.bv = 0; this.dice = 0; this.stiff = 1;
     let m = 0, w = 0;
     for (let y = -.9; y <= .9; y += .1) { m += Math.abs(sample(cut, y)); w++; }
     this.mean = m / w;
@@ -57,6 +57,7 @@ export class Cheek {
       this.Ru = Math.max(this.Ru, Math.abs(c * lo)); this.Rv = Math.max(this.Rv, Math.abs(s * lo));
     }
     for (let y = -.8; y < .8; y += .1) this.H0 = Math.max(this.H0, this.depth(0, y));
+    this.dome = B.dome * clamp(this.Ru / .92, .6, 1);   // 細い実は、ふくらみも低い
     this.build();
   }
   face(v) { return clamp(this.mean - Math.abs(sample(this.cut, v)), -.3, .3); }  // 切り口の波（上が正）
@@ -124,7 +125,7 @@ export class Cheek {
   step(dt) {
     let move = 0; const n = Math.ceil(dt / .009), h = dt / n;
     for (const c of this.cells) {
-      const k = B.stiff * (this.soft ? C.soft.stiff : 1) * (1 - B.vary * c.seed) / (1 + c.h), d = B.damp * (.8 + .5 * c.seed);
+      const k = B.stiff * this.stiff * (1 - B.vary * c.seed) / (1 + c.h), d = B.damp * (.8 + .5 * c.seed);
       for (let i = 0; i < n; i++) {
         c.v += ((this.b - c.b) * k - c.v * d) * h; c.b += c.v * h;
         c.vx += (-c.tx * k - c.vx * d * .8) * h; c.tx += c.vx * h;
@@ -136,8 +137,8 @@ export class Cheek {
   }
   skin(u, v, dp, b, o) {
     const r = (u / this.Ru) ** 2 + (v / this.Rv) ** 2, s = 1 - .1 * b * r;
-    o[0] = u * s; o[1] = v * s; o[2] = mix(-dp, B.dome * (1 - r), b) + (1 - b) * 0;
-    const g = 2 * B.dome * b * B.splay * (.45 + .55 * clamp(this.meanDepth() / .8, 0, 1)); let x = g * u / this.Ru ** 2, y = g * v / this.Rv ** 2; const l = Math.hypot(x, y, 1);
+    o[0] = u * s; o[1] = v * s; o[2] = mix(-dp, this.dome * (1 - r), b) + (1 - b) * 0;
+    const g = 2 * this.dome * b * B.splay * (.45 + .55 * clamp(this.meanDepth() / .8, 0, 1)); let x = g * u / this.Ru ** 2, y = g * v / this.Rv ** 2; const l = Math.hypot(x, y, 1);
     o[3] = x / l; o[4] = y / l; o[5] = 1 / l;
   }
   pose() {

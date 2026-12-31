@@ -72,7 +72,7 @@ export const tree = {
     this.mNet = G.mesh(lat(prof, 40, 9), L);
   },
   draw(use, pass, gl, mFruit) {
-    let u = use('fruit'); gl.uniform2f(u.uYaw, 1, 0); gl.uniform1f(u.uMode, 0); gl.uniform2f(u.uSeam, 0, 0); gl.uniform1f(u.uKy, 9); gl.uniform1f(u.uTh, .15);
+    let u = use('fruit'); gl.uniform2f(u.uYaw, 1, 0); gl.uniform1f(u.uMode, 0); gl.uniform2f(u.uSeam, 0, 0); gl.uniform1f(u.uKy, 9); gl.uniform1f(u.uTh, .15); gl.uniform2f(u.uSd, C.kinds.apple.seedW, C.kinds.apple.seedH);
     const at = this.f.map((o, i) => this.frame(i));
     this.f.forEach((o, i) => {
       const len = SPOT[i][3] + R * 1.25, s = R * (o.net ? 1 : .93), yw = .8 + o.id * 5; gl.uniform1f(u.uRipe, o.net ? .12 + .88 * smooth(0, 1, this.ripe(o)) : .05);
